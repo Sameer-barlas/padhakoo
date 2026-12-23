@@ -1,0 +1,6 @@
+{
+  "name": "StudySprout",
+  "description": "A calm, motivating study-timer web app for students with streaks, 30-day plans, study guides, spaced repetition, optional cloud sync, and PWA installability.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
