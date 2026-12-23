@@ -4,7 +4,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://YOUR-RENDER-APP.onrender.com/api/:path*"
+      "destination": "https://padhakoo-api.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
