@@ -1,4 +1,5 @@
 import type { PlanLevel, Settings, TechniqueId } from './types';
+import { pickNotificationForSlot, type BirdAnimationStyle, type BirdCutoutId, type ComicEffect, type FireTier } from './notifications';
 
 export const APP_STORAGE_KEY = 'padhakoo.v1';
 export const LEGACY_STORAGE_KEY = 'studysprout.v1';
@@ -37,6 +38,11 @@ export interface MascotReminderCopy {
   mood: MascotMood;
   badgeLabel: string;
   ctaLabel: string;
+  bird: BirdCutoutId;
+  animation: BirdAnimationStyle;
+  fireTier: FireTier;
+  comicEffect: ComicEffect;
+  pushImage: string;
 }
 
 export function formatReminderSlotLabel(slot: string): string {
@@ -51,70 +57,22 @@ export function formatReminderSlotLabel(slot: string): string {
 export function getPadhakooReminderCopy(
   slot: string,
   userName: string,
-  options: { isAtRisk?: boolean; streak?: number; remainingMinutes?: number } = {}
+  options: { isAtRisk?: boolean; streak?: number; remainingMinutes?: number; dateKey?: string; variantOffset?: number } = {}
 ): MascotReminderCopy {
-  const name = userName || 'champion';
-  const rem = Math.max(1, options.remainingMinutes ?? MIN_SIMPLE_DAILY_GOAL_MINUTES);
-  const streak = options.streak ?? 0;
-
-  if (options.isAtRisk && streak > 0) {
-    return {
-      title: `🔥 Wait... is your ${streak}-day streak in danger?!`,
-      body: `${name}, Padhakoo is staring at the clock! Just ${rem} min saves your ${streak}-day flame. Don't let your streak burn out!`,
-      shortLine: `🔥 Protect your ${streak}-day streak with just ${rem} min!`,
-      mood: 'alert',
-      badgeLabel: 'STREAK ALERT',
-      ctaLabel: `Save my ${streak}-day streak`,
-    };
-  }
-
-  switch (slot) {
-    case '00:00':
-      return {
-        title: `Midnight Check-in with Padhakoo!`,
-        body: `Psst, ${name}! A brand new day just started. Do a cozy ${rem}-min session now and light up your flame early!`,
-        shortLine: `Fresh midnight start! ${rem} min sets today up for a win.`,
-        mood: 'focus',
-        badgeLabel: 'MIDNIGHT OWL',
-        ctaLabel: 'Start cozy session',
-      };
-    case '06:00':
-      return {
-        title: `Good morning! Padhakoo is ready.`,
-        body: `Rise and shine, ${name}! Early birds crush their ${rem}-min goal before distractions wake up.${streak > 0 ? ` Keep that ${streak}-day flame glowing!` : ''}`,
-        shortLine: `Morning boost! Knock out ${rem} min early and cruise all day.`,
-        mood: 'cheer',
-        badgeLabel: 'MORNING WINGS',
-        ctaLabel: 'Start morning focus',
-      };
-    case '09:00':
-      return {
-        title: `Padhakoo checked the clock... it's focus o'clock!`,
-        body: `Knock knock, ${name}! You're only ${rem} min away from keeping your streak glowing. One tiny Pomodoro and I'll stop giving you side-eye!`,
-        shortLine: `9 AM nudge: ${rem} min unlocks today's streak & Bonus XP!`,
-        mood: 'alert',
-        badgeLabel: '9 AM CHECK-IN',
-        ctaLabel: 'Start 25m Pomodoro',
-      };
-    case '11:00':
-      return {
-        title: `🔥 Last pre-noon flight, ${name}!`,
-        body: `Don't make Padhakoo flap dramatically! Wrap up ${rem} min before noon — go past your target and earn Bonus XP!`,
-        shortLine: `Pre-noon reminder: ${rem} min left to keep your streak burning!`,
-        mood: 'alert',
-        badgeLabel: '11 AM FLIGHT',
-        ctaLabel: 'Lock in my streak',
-      };
-    default:
-      return {
-        title: `Ready to study, ${name}?`,
-        body: `Your books miss you and Padhakoo misses your streak! Just ${rem} calm minutes keeps your flame alive.`,
-        shortLine: `Ready for a calm ${rem}-min session? Every minute counts.`,
-        mood: 'focus',
-        badgeLabel: 'PADHAKOO REMINDER',
-        ctaLabel: 'Start studying',
-      };
-  }
+  const picked = pickNotificationForSlot(slot, userName, options);
+  return {
+    title: picked.title,
+    body: picked.body,
+    shortLine: picked.shortLine,
+    mood: picked.mood,
+    badgeLabel: picked.badgeLabel,
+    ctaLabel: picked.ctaLabel,
+    bird: picked.bird,
+    animation: picked.animation,
+    fireTier: picked.fireTier,
+    comicEffect: picked.comicEffect,
+    pushImage: picked.pushImage,
+  };
 }
 
 export const REVIEW_INTERVALS_DAYS = [1, 3, 7, 14, 30] as const;
@@ -344,6 +302,7 @@ export function createDefaultSettings(now = Date.now()): Settings {
     reminderEnabled: true,
     reminderTime: '09:00',
     reminderTimes: [...DEFAULT_REMINDER_SLOTS],
+    widgetEnabled: true,
     updatedAt: now,
   };
 }

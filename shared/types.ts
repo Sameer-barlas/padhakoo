@@ -28,6 +28,7 @@ export interface Settings {
   reminderEnabled: boolean;
   reminderTime: string; // legacy single time kept for backwards compat
   reminderTimes: string[]; // default ['00:00', '06:00', '09:00', '11:00']
+  widgetEnabled?: boolean; // floating Padhakoo bird mini-widget inside app
   updatedAt: number;
 }
 
