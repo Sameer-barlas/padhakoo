@@ -1,7 +1,9 @@
 import { NavLink, Outlet } from 'react-router-dom';
-import { BookOpen, CalendarDays, Home, Settings, Timer, X } from 'lucide-react';
+import { BookOpen, CalendarDays, Home, RefreshCw, Settings, Timer, X } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
+import { PadhakooAlertModal } from './PadhakooAlertModal';
 import { SproutMark } from './SproutMark';
+import { StreakBadge } from './StreakBadge';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -12,7 +14,17 @@ const NAV_ITEMS = [
 ] as const;
 
 export function Layout() {
-  const { data, syncStatus, isOnline, toast, clearToast } = useApp();
+  const {
+    data,
+    syncStatus,
+    isOnline,
+    toast,
+    clearToast,
+    padhakooAlert,
+    dismissPadhakooAlert,
+    availableUpdate,
+    installPendingUpdate,
+  } = useApp();
 
   const syncLabel = (() => {
     if (!data.accountUsername) return null;
@@ -73,29 +85,47 @@ export function Layout() {
         </div>
       </aside>
 
-      {/* Mobile Top Header */}
+      {/* Mobile Top Header with Prominent Streak Fire Pill */}
       <header className="md:hidden sticky top-0 z-30 bg-[#FAFBF7]/95 backdrop-blur-sm border-b border-[#E6ECE7] safe-top">
-        <div className="flex items-center justify-between h-12 px-4">
+        <div className="flex items-center justify-between gap-2 h-14 px-4">
           <div className="flex items-center gap-2 min-w-0">
-            <SproutMark size={28} />
+            <SproutMark size={30} />
             <span className="text-[17px] font-extrabold tracking-tight text-[#1F2A24] truncate">
               Padhakoo
             </span>
           </div>
-          {syncLabel ? (
-            <span className="text-xs font-semibold text-[#5F6B63] whitespace-nowrap shrink-0">
-              {syncLabel}
-            </span>
-          ) : null}
+          <div className="flex items-center gap-2 shrink-0">
+            {syncLabel ? (
+              <span className="text-[11px] font-semibold text-[#5F6B63] whitespace-nowrap">
+                {syncLabel}
+              </span>
+            ) : null}
+            <StreakBadge compact />
+          </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 min-w-0 w-full px-4 py-5 pb-24 md:px-8 md:py-8 md:pb-12">
-        <div className="max-w-[1100px] mx-auto animate-gentle-in">
-          <Outlet />
-        </div>
-      </main>
+      {/* Right Column: Desktop Top Streak Bar + Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Desktop Sticky Top Header Bar */}
+        <header className="hidden md:flex sticky top-0 z-20 items-center justify-between gap-4 h-16 px-8 bg-[#FAFBF7]/92 backdrop-blur-md border-b border-[#E6ECE7]">
+          <div className="text-xs font-bold text-[#5F6B63] flex items-center gap-2">
+            {syncLabel ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E6ECE7] px-3 py-1">
+                <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? 'bg-[#227A52]' : 'bg-[#F5A524]'}`} />
+                <span>{syncLabel}</span>
+              </span>
+            ) : null}
+          </div>
+          <StreakBadge />
+        </header>
+
+        <main className="flex-1 min-w-0 w-full px-4 py-5 pb-24 md:px-8 md:py-7 md:pb-12">
+          <div className="max-w-[1100px] mx-auto animate-gentle-in">
+            <Outlet />
+          </div>
+        </main>
+      </div>
 
       {/* Mobile Bottom Tab Bar */}
       <nav
@@ -130,6 +160,25 @@ export function Layout() {
         </div>
       </nav>
 
+      {/* Instant Update Ready Banner (shown when a deploy lands mid-session) */}
+      {availableUpdate ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 md:top-20 right-4 z-50 max-w-xs rounded-2xl bg-[#227A52] text-white px-4 py-3 shadow-lg flex items-center gap-3 text-sm font-bold animate-gentle-in"
+        >
+          <RefreshCw className="w-4 h-4 shrink-0" />
+          <span className="leading-snug flex-1">New update ready!</span>
+          <button
+            type="button"
+            onClick={() => void installPendingUpdate()}
+            className="rounded-xl bg-white text-[#227A52] px-3 py-1.5 text-xs font-extrabold hover:bg-[#E6F4EC] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Update now
+          </button>
+        </div>
+      ) : null}
+
       {/* Gentle Toast */}
       {toast ? (
         <div
@@ -148,6 +197,9 @@ export function Layout() {
           </button>
         </div>
       ) : null}
+
+      {/* Duolingo-style Padhakoo Motivational & Streak Popup */}
+      <PadhakooAlertModal alert={padhakooAlert} onClose={dismissPadhakooAlert} />
     </div>
   );
 }
