@@ -74,8 +74,29 @@ async function bootstrap(): Promise<void> {
     app.use(vite.middlewares);
   } else if (fs.existsSync(clientDistPath)) {
     // Production mode: serve client/dist only if it exists
-    app.use(express.static(clientDistPath, { index: false }));
+    app.use(
+      express.static(clientDistPath, {
+        index: false,
+        setHeaders(res, filePath) {
+          const base = path.basename(filePath);
+          if (
+            base === 'sw.js' ||
+            base === 'version.json' ||
+            base === 'index.html' ||
+            base === 'manifest.webmanifest'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+          if (base === 'sw.js') {
+            res.setHeader('Service-Worker-Allowed', '/');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(path.join(clientDistPath, 'index.html'));
     });
   } else {
