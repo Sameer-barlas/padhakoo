@@ -1,8 +1,9 @@
-import { Pause, Play, RotateCcw, SkipForward, Square } from 'lucide-react';
+import { BellOff, BellRing, CheckCircle2, Pause, Play, RotateCcw, SkipForward, Square } from 'lucide-react';
 import { TECHNIQUE_MAP, TECHNIQUES } from '@shared/constants';
 import { ProgressRing } from '@/components/ProgressRing';
 import { useApp } from '@/context/AppContext';
 import { formatMinutesAsHours, formatSecondsAsDuration } from '@/lib/dates';
+import { isIosSafariNeedingInstall } from '@/lib/pwa';
 import { computeTimerDisplay } from '@/lib/timerEngine';
 
 export function TimerPage() {
@@ -11,6 +12,9 @@ export function TimerPage() {
     stats,
     timer,
     timerNow,
+    notifPermission,
+    backgroundAlarmState,
+    openNotifPrompt,
     selectTechnique,
     setTimerTopic,
     updateCustomDurations,
@@ -30,6 +34,8 @@ export function TimerPage() {
   const isBreak = timer.phase === 'break';
   const isPausedBreak = timer.phase === 'paused-break';
   const isBreakPhase = isBreak || isPausedBreak;
+  const isRunning = isFocus || isBreak;
+  const needsIosInstall = isIosSafariNeedingInstall() && notifPermission === 'unsupported';
 
   const statusText = (() => {
     if (isBreak) return timer.isLongBreak ? 'Long break' : 'Short break';
@@ -313,6 +319,54 @@ export function TimerPage() {
           <p className="mt-2 text-xs text-[#5F6B63] text-center">
             One 25-min session completes your daily minimum goal. Going past your target earns Bonus XP!
           </p>
+        </div>
+
+        {/* Background Timer & Notification Status */}
+        <div className="mt-5 w-full max-w-md">
+          {needsIosInstall ? (
+            <div className="rounded-2xl bg-[#FEF5E4] border border-[#F6D79C] px-4 py-3 text-left flex items-start gap-3">
+              <BellRing className="w-4 h-4 text-[#8F5500] shrink-0 mt-0.5" />
+              <p className="text-xs font-semibold text-[#6E490A] leading-relaxed">
+                Your timer keeps running if you switch apps. For finish notifications outside Safari on iPhone, tap <strong>Share → Add to Home Screen</strong>.
+              </p>
+            </div>
+          ) : notifPermission === 'default' ? (
+            <div className="rounded-2xl bg-[#E6F4EC] border border-[#C8E4D3] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <BellRing className="w-4 h-4 text-[#227A52] shrink-0 mt-0.5" />
+                <p className="text-xs font-semibold text-[#1F2A24] leading-snug">
+                  Studying notes in another app? Turn on alerts so Padhakoo notifies you when time is up.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openNotifPrompt('timer', true)}
+                className="min-h-[36px] px-3.5 rounded-xl bg-[#227A52] text-white text-xs font-extrabold hover:bg-[#1B6443] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Enable alerts
+              </button>
+            </div>
+          ) : notifPermission === 'denied' ? (
+            <div className="rounded-2xl bg-[#FDF2F0] border border-[#F2CFC9] px-4 py-3 text-left flex items-start gap-2.5">
+              <BellOff className="w-4 h-4 text-[#B43D2C] shrink-0 mt-0.5" />
+              <p className="text-xs font-semibold text-[#7A2A1E] leading-relaxed">
+                Your timer still runs if you close the app, but alerts are blocked. Allow Notifications in your browser site settings to get notified on other apps.
+              </p>
+            </div>
+          ) : notifPermission === 'granted' ? (
+            <div className="flex items-center justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4EC] px-3 py-1 text-[11px] font-bold text-[#227A52]">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isRunning && backgroundAlarmState === 'scheduling'
+                    ? 'Setting background alert...'
+                    : isRunning && backgroundAlarmState === 'server'
+                      ? 'Background alert armed · Safe to switch apps'
+                      : 'Runs in background · Alerts ready'}
+                </span>
+              </span>
+            </div>
+          ) : null}
         </div>
       </section>
     </div>

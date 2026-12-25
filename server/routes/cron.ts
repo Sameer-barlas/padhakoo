@@ -4,6 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { env, getVapidConfig, isCronSecretSet } from '../config';
 import { requireDb } from '../db';
 import { runRemindersJob } from '../reminders';
+import { processDueTimerAlarms } from '../timerAlarms';
 
 const router = Router();
 
@@ -42,14 +43,46 @@ router.post('/reminders', requireDb, cronLimiter, async (req, res) => {
   }
 
   try {
-    const result = await runRemindersJob();
+    const [result, timerResult] = await Promise.all([
+      runRemindersJob(),
+      processDueTimerAlarms(),
+    ]);
     if (!result.ok) {
       res.status(503).json({ error: 'Reminders could not run right now.', reason: result.skippedReason });
       return;
     }
-    res.json(result);
+    res.json({ ...result, timers: timerResult });
   } catch {
     res.status(500).json({ error: 'Reminder job failed.' });
+  }
+});
+
+/**
+ * Flushes any due/overdue background timer completion push alarms.
+ */
+router.post('/timers', requireDb, cronLimiter, async (req, res) => {
+  if (isCronSecretSet()) {
+    const provided = req.headers['x-cron-secret'];
+    if (typeof provided !== 'string' || !safeCompareSecret(provided, env.CRON_SECRET)) {
+      res.status(401).json({ error: 'Unauthorized cron request.' });
+      return;
+    }
+  }
+
+  if (!getVapidConfig()) {
+    res.status(503).json({ error: 'Push keys are not ready yet.' });
+    return;
+  }
+
+  try {
+    const result = await processDueTimerAlarms();
+    if (!result.ok) {
+      res.status(503).json({ error: 'Timer alarms could not run right now.', reason: result.skippedReason });
+      return;
+    }
+    res.json(result);
+  } catch {
+    res.status(500).json({ error: 'Timer alarm job failed.' });
   }
 });
 

@@ -14,6 +14,7 @@ import {
 import { PushSubscriptionModel } from '../models/PushSubscription';
 import { ReminderLogModel } from '../models/ReminderLog';
 import { ReviewModel } from '../models/Review';
+import { ScheduledTimerModel } from '../models/ScheduledTimer';
 import { SessionModel } from '../models/Session';
 import { UserModel } from '../models/User';
 
@@ -226,6 +227,7 @@ router.delete('/account', csrfCheck, requireAuth, async (req: AuthenticatedReque
       ReviewModel.deleteMany({ userId }).exec(),
       PushSubscriptionModel.deleteMany({ userId }).exec(),
       ReminderLogModel.deleteMany({ userId }).exec(),
+      ScheduledTimerModel.deleteMany({ userId }).exec(),
       UserModel.deleteOne({ _id: req.authUser!._id }).exec(),
     ]);
     clearAuthCookie(res);

@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { env, ensureRuntimeSecrets, isDbConfigured } from './config';
 import { startReminderScheduler } from './reminders';
+import { startTimerAlarmScheduler } from './timerAlarms';
 
 // Prevent hanging queries when MongoDB is disconnected
 mongoose.set('bufferCommands', false);
@@ -29,7 +30,8 @@ export async function connectToDatabase(): Promise<void> {
     });
     await ensureRuntimeSecrets();
     startReminderScheduler();
-    console.log('[Padhakoo] Connected to MongoDB, runtime keys ready & reminder scheduler active.');
+    startTimerAlarmScheduler();
+    console.log('[Padhakoo] Connected to MongoDB, runtime keys ready & schedulers active.');
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[Padhakoo] MongoDB connection failed (server stays up): ${message}`);

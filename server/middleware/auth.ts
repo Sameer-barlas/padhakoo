@@ -124,3 +124,37 @@ export async function requireAuth(
     res.status(401).json({ error: 'Session expired. Please sign in again.' });
   }
 }
+
+/**
+ * Populates `req.authUser` when a valid session cookie is present,
+ * otherwise lets the request continue cleanly as a guest.
+ */
+export async function optionalAuth(
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  if (!isDbConnected() || !isAuthConfigured()) {
+    next();
+    return;
+  }
+  const token = req.cookies?.[AUTH_COOKIE_NAME];
+  if (!token || typeof token !== 'string') {
+    next();
+    return;
+  }
+  try {
+    const decoded = jwt.verify(token, getJwtSecret()) as Partial<TokenPayload>;
+    if (!decoded.sub || typeof decoded.sub !== 'string' || typeof decoded.tv !== 'number') {
+      next();
+      return;
+    }
+    const user = await UserModel.findById(decoded.sub).exec();
+    if (user && user.tokenVersion === decoded.tv) {
+      req.authUser = user;
+    }
+  } catch {
+    // Treat expired/invalid cookie as guest for optional routes
+  }
+  next();
+}

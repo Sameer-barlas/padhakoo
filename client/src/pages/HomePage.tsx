@@ -27,7 +27,16 @@ import { RevisionList } from '@/features/plan/RevisionList';
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { data, today, stats, selectTechnique, showPadhakooAlert, updateSettings, refreshPushSync, showToast } = useApp();
+  const {
+    data,
+    today,
+    stats,
+    notifPermission,
+    openNotifPrompt,
+    selectTechnique,
+    showPadhakooAlert,
+    showToast,
+  } = useApp();
 
   const name = data.profile?.name || 'Student';
   const greeting = getGreetingForHour(new Date().getHours());
@@ -63,24 +72,16 @@ export function HomePage() {
 
   const nextSlotLabel = getNextReminderSlotLabel(activeSlots);
 
-  const notifPermission =
-    typeof window !== 'undefined' && 'Notification' in window
-      ? Notification.permission
-      : 'unsupported';
-
-  const handleEnableAlertsClick = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
+  const handleEnableAlertsClick = () => {
+    if (notifPermission === 'unsupported') {
       showToast('This browser does not support OS notifications.');
       return;
     }
-    const perm = await Notification.requestPermission();
-    if (perm === 'granted') {
-      updateSettings({ reminderEnabled: true });
-      refreshPushSync();
-      showToast('Padhakoo alerts enabled! You will get fun streak nudges.');
-    } else {
-      showToast('Please allow notifications in your browser settings.');
+    if (notifPermission === 'denied') {
+      showToast('Notifications are blocked — allow them in your browser site settings.');
+      return;
     }
+    openNotifPrompt('timer', true);
   };
 
   const handlePreviewCoachPopup = () => {
@@ -312,7 +313,7 @@ export function HomePage() {
               {notifPermission !== 'granted' ? (
                 <button
                   type="button"
-                  onClick={() => void handleEnableAlertsClick()}
+                  onClick={handleEnableAlertsClick}
                   className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#227A52] text-white text-xs font-extrabold hover:bg-[#1B6443] transition-colors cursor-pointer"
                 >
                   <BellRing className="w-3.5 h-3.5" />

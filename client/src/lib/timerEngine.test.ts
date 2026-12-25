@@ -3,6 +3,7 @@ import { MAX_SESSION_SECONDS } from '@shared/constants';
 import {
   computeTimerDisplay,
   createInitialTimerState,
+  getTimerAlarmKey,
   pauseTimer,
   reconcileTimer,
   resumeTimer,
@@ -87,5 +88,38 @@ describe('timerEngine timestamp correctness', () => {
     const once = upsertSessionById([], s);
     const twice = upsertSessionById(once, s);
     expect(twice).toHaveLength(1);
+  });
+
+  it('produces unique alarm keys across pause/resume and focus->break transitions', () => {
+    const t0 = new Date(2026, 2, 10, 14, 0, 0).getTime();
+    let state = createInitialTimerState('pomodoro');
+    expect(getTimerAlarmKey(state)).toBeNull();
+
+    state = startFocusBlock(state, custom, t0, 'uuid-alarm-1');
+    const firstKey = getTimerAlarmKey(state);
+    expect(firstKey).toBe(`focus-uuid-alarm-1-${t0 + 25 * 60_000}`);
+
+    const paused = pauseTimer(state, t0 + 60_000);
+    expect(getTimerAlarmKey(paused)).toBeNull();
+
+    const resumed = resumeTimer(paused, t0 + 120_000);
+    const resumedKey = getTimerAlarmKey(resumed);
+    expect(resumedKey).not.toBeNull();
+    expect(resumedKey).not.toBe(firstKey);
+
+    const finished = reconcileTimer(resumed, custom, resumed.endsAt! + 1000);
+    const breakKey = getTimerAlarmKey(finished.state);
+    expect(breakKey).toContain('break-');
+    expect(breakKey).not.toBe(resumedKey);
+  });
+
+  it('keeps displayed countdown strictly synced to endsAt wall clock', () => {
+    const t0 = new Date(2026, 2, 10, 14, 0, 0).getTime();
+    let state = createInitialTimerState('pomodoro');
+    state = startFocusBlock(state, custom, t0, 'uuid-wall-1');
+    // Jump ahead 10 minutes as if the app was closed/backgrounded
+    const disp = computeTimerDisplay(state, custom, t0 + 10 * 60_000);
+    expect(disp.displaySeconds).toBe(15 * 60);
+    expect(disp.progress).toBeCloseTo(0.4, 2);
   });
 });

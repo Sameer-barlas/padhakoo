@@ -36,6 +36,9 @@ export function SettingsPage() {
     sendTestNotification,
     pushSyncKey,
     refreshPushSync,
+    refreshNotifPermission,
+    syncTimerAlarmNow,
+    timer,
     availableUpdate,
     checkingUpdate,
     runUpdateCheck,
@@ -146,6 +149,7 @@ export function SettingsPage() {
     setReminderBusy(true);
     try {
       const permission = await Notification.requestPermission();
+      refreshNotifPermission();
       if (permission !== 'granted') {
         setReminderError('Notifications were blocked. Allow them in your browser settings to turn reminders on.');
         return;
@@ -153,6 +157,10 @@ export function SettingsPage() {
 
       // Always turn on local foreground notifications once permission is granted
       updateSettings({ reminderEnabled: true });
+
+      if (timer.phase === 'focus' || timer.phase === 'break') {
+        void syncTimerAlarmNow(timer, true);
+      }
 
       // Also subscribe to background alerts when signed in
       if (data.accountUsername && !pushNotSetUp) {
@@ -179,12 +187,16 @@ export function SettingsPage() {
     try {
       if ('Notification' in window && Notification.permission !== 'granted') {
         const perm = await Notification.requestPermission();
+        refreshNotifPermission();
         if (perm !== 'granted') {
           setReminderError('Notifications were blocked. Allow them in your browser settings first.');
           return;
         }
       }
       updateSettings({ reminderEnabled: true });
+      if (timer.phase === 'focus' || timer.phase === 'break') {
+        void syncTimerAlarmNow(timer, true);
+      }
       const res = await syncPushSubscriptionWithServer();
       if (!res.ok) {
         setReminderError('Notifications are enabled in this app. Sign in to also receive alerts when closed.');
@@ -546,7 +558,7 @@ export function SettingsPage() {
           </p>
         ) : !data.accountUsername ? (
           <p className="text-xs text-[#5F6B63]">
-            Sign in to receive reminders even when Padhakoo is closed. On iPhone, add Padhakoo to your Home Screen first.
+            Timer-finish alerts work even in guest mode. Sign in to also sync daily streak reminders across devices. On iPhone, add Padhakoo to your Home Screen first.
           </p>
         ) : null}
 

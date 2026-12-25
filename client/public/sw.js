@@ -61,9 +61,66 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const RUNNING_TIMER_TAG = 'padhakoo-timer-running';
+const notifiedTimerKeys = new Set();
+
+function rememberTimerKey(key) {
+  if (!key) return;
+  notifiedTimerKeys.add(key);
+  if (notifiedTimerKeys.size > 40) {
+    const first = notifiedTimerKeys.values().next().value;
+    if (first) notifiedTimerKeys.delete(first);
+  }
+}
+
+async function closeRunningTimerNotification() {
+  try {
+    const open = await self.registration.getNotifications({ tag: RUNNING_TIMER_TAG });
+    for (const n of open) n.close();
+  } catch {
+    // Ignore on browsers that don't support getNotifications filtering
+  }
+}
+
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object') return;
+
+  if (msg.type === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+
+  if (msg.type === 'PADHAKOO_TIMER_RUNNING_SHOW') {
+    const title = typeof msg.title === 'string' ? msg.title : 'Study timer running';
+    const body = typeof msg.body === 'string' ? msg.body : 'Timer keeps going in the background.';
+    event.waitUntil(
+      self.registration
+        .showNotification(title, {
+          body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: RUNNING_TIMER_TAG,
+          silent: true,
+          renotify: false,
+          requireInteraction: false,
+          data: { kind: 'timer-running', url: '/timer' },
+        })
+        .catch(() => undefined)
+    );
+    return;
+  }
+
+  if (msg.type === 'PADHAKOO_TIMER_RUNNING_CLOSE') {
+    event.waitUntil(closeRunningTimerNotification());
+    return;
+  }
+
+  if (msg.type === 'PADHAKOO_TIMER_COMPLETED_LOCAL') {
+    if (typeof msg.timerKey === 'string') {
+      rememberTimerKey(msg.timerKey);
+    }
+    event.waitUntil(closeRunningTimerNotification());
   }
 });
 
@@ -155,6 +212,11 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
+    kind: 'reminder',
+    timerKey: '',
+    phase: '',
+    tag: '',
+    endsAt: 0,
     title: 'Padhakoo checked the clock!',
     body: 'Ready for a calm 25-minute focus session? Your streak flame is waiting!',
     url: '/timer',
@@ -176,6 +238,11 @@ self.addEventListener('push', (event) => {
       const parsed = event.data.json();
       if (parsed && typeof parsed === 'object') {
         payload = {
+          kind: typeof parsed.kind === 'string' ? parsed.kind : payload.kind,
+          timerKey: typeof parsed.timerKey === 'string' ? parsed.timerKey : payload.timerKey,
+          phase: typeof parsed.phase === 'string' ? parsed.phase : payload.phase,
+          tag: typeof parsed.tag === 'string' ? parsed.tag : payload.tag,
+          endsAt: typeof parsed.endsAt === 'number' ? parsed.endsAt : payload.endsAt,
           title: typeof parsed.title === 'string' ? parsed.title : payload.title,
           body: typeof parsed.body === 'string' ? parsed.body : payload.body,
           url: typeof parsed.url === 'string' ? parsed.url : payload.url,
@@ -199,14 +266,26 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const isTimerPush = payload.kind === 'timer';
+  const notifyTag =
+    payload.tag ||
+    (isTimerPush
+      ? `padhakoo-timer-${payload.timerKey || payload.phase || 'done'}`
+      : `padhakoo-reminder-${payload.slot || 'daily'}`);
+
   const notifyOptions = {
     body: payload.body,
     icon: payload.icon,
     badge: payload.badge,
-    image: payload.image,
-    vibrate: [140, 70, 140, 70, 200],
+    ...(isTimerPush ? {} : { image: payload.image }),
+    vibrate: isTimerPush ? [240, 100, 240, 100, 360] : [140, 70, 140, 70, 200],
+    silent: false,
     data: {
-      url: payload.url,
+      kind: payload.kind,
+      timerKey: payload.timerKey,
+      phase: payload.phase,
+      endsAt: payload.endsAt,
+      url: payload.url || '/timer',
       mood: payload.mood,
       title: payload.title,
       body: payload.body,
@@ -218,19 +297,29 @@ self.addEventListener('push', (event) => {
       comicEffect: payload.comicEffect,
       slot: payload.slot,
     },
-    tag: `padhakoo-reminder-${payload.slot || 'daily'}`,
+    tag: notifyTag,
     renotify: true,
-    requireInteraction: payload.mood === 'alert',
-    actions: [
-      { action: 'start', title: payload.ctaLabel || 'Start 25m' },
-      { action: 'dismiss', title: 'Later' },
-    ],
+    requireInteraction: isTimerPush || payload.mood === 'alert',
+    actions: isTimerPush
+      ? [
+          { action: 'open-timer', title: payload.ctaLabel || 'Open timer' },
+          { action: 'dismiss', title: 'Dismiss' },
+        ]
+      : [
+          { action: 'start', title: payload.ctaLabel || 'Start 25m' },
+          { action: 'dismiss', title: 'Later' },
+        ],
   };
+
+  if (isTimerPush && payload.timerKey) {
+    rememberTimerKey(payload.timerKey);
+  }
 
   event.waitUntil(
     Promise.allSettled([
+      isTimerPush ? closeRunningTimerNotification() : Promise.resolve(),
       self.registration.showNotification(payload.title, notifyOptions).catch(() => {
-        // Fallback for browsers that reject `actions` or `image` on showNotification
+        // Fallback for browsers that reject `actions`, `image`, or `vibrate`
         return self.registration.showNotification(payload.title, {
           body: payload.body,
           icon: payload.icon,
@@ -242,7 +331,16 @@ self.addEventListener('push', (event) => {
       }),
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
         for (const client of clients) {
-          client.postMessage({ type: 'PADHAKOO_PUSH', payload });
+          if (isTimerPush) {
+            client.postMessage({
+              type: 'PADHAKOO_TIMER_PUSH_DELIVERED',
+              timerKey: payload.timerKey,
+              phase: payload.phase,
+              payload,
+            });
+          } else {
+            client.postMessage({ type: 'PADHAKOO_PUSH', payload });
+          }
         }
       }),
     ])
@@ -254,14 +352,23 @@ self.addEventListener('notificationclick', (event) => {
   if (event.action === 'dismiss') return;
 
   const data = event.notification.data || {};
-  const targetUrl = event.action === 'start' ? '/timer' : data.url || '/timer';
+  const isTimerKind = data.kind === 'timer' || data.kind === 'timer-running';
+  const targetUrl = isTimerKind
+    ? '/timer'
+    : event.action === 'start'
+      ? '/timer'
+      : data.url || '/timer';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if ('focus' in client && client.url.includes(self.location.origin)) {
           return client.focus().then(() => {
-            client.postMessage({ type: 'PADHAKOO_REMINDER_OPEN', payload: data });
+            if (isTimerKind) {
+              client.postMessage({ type: 'PADHAKOO_TIMER_OPEN', payload: data });
+            } else {
+              client.postMessage({ type: 'PADHAKOO_REMINDER_OPEN', payload: data });
+            }
             if ('navigate' in client && targetUrl) {
               return client.navigate(targetUrl).catch(() => undefined);
             }

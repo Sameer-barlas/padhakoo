@@ -364,6 +364,14 @@ export function skipBreak(
   };
 }
 
+export function getTimerAlarmKey(state: TimerState): string | null {
+  if ((state.phase !== 'focus' && state.phase !== 'break') || state.endsAt === null) {
+    return null;
+  }
+  const base = state.phase === 'focus' ? state.sessionId || 'focus' : 'break';
+  return `${state.phase}-${base}-${state.endsAt}`;
+}
+
 export function computeTimerDisplay(
   state: TimerState,
   custom: CustomDurationSettings,
@@ -399,10 +407,14 @@ export function computeTimerDisplay(
     }
 
     const plannedMs = Math.max(1000, state.plannedDurationSec * 1000);
-    const remainingMs = Math.max(0, plannedMs - elapsedMs);
+    const remainingMs =
+      state.phase === 'focus' && state.endsAt !== null
+        ? Math.max(0, state.endsAt - now)
+        : Math.max(0, plannedMs - elapsedMs);
+    const displayElapsedMs = Math.max(0, plannedMs - remainingMs);
     return {
       displaySeconds: Math.ceil(remainingMs / 1000),
-      progress: Math.min(1, Math.max(0, elapsedMs / plannedMs)),
+      progress: Math.min(1, Math.max(0, displayElapsedMs / plannedMs)),
       isFlowtimeCountUp: false,
     };
   }
@@ -414,10 +426,14 @@ export function computeTimerDisplay(
       : 0;
   const elapsedMs = state.accumulatedBreakMs + runningMs;
   const plannedMs = Math.max(1000, state.plannedDurationSec * 1000);
-  const remainingMs = Math.max(0, plannedMs - elapsedMs);
+  const remainingMs =
+    state.phase === 'break' && state.endsAt !== null
+      ? Math.max(0, state.endsAt - now)
+      : Math.max(0, plannedMs - elapsedMs);
+  const displayElapsedMs = Math.max(0, plannedMs - remainingMs);
   return {
     displaySeconds: Math.ceil(remainingMs / 1000),
-    progress: Math.min(1, Math.max(0, elapsedMs / plannedMs)),
+    progress: Math.min(1, Math.max(0, displayElapsedMs / plannedMs)),
     isFlowtimeCountUp: false,
   };
 }

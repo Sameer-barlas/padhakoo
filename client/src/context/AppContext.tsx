@@ -53,9 +53,17 @@ import {
 import { launchGentleConfetti } from '@/lib/confetti';
 import { formatSecondsAsDuration, getLocalDateKey } from '@/lib/dates';
 import {
+  cancelBackgroundTimerAlarm,
+  closeRunningTimerNotification,
+  getNotificationPermissionState,
+  notifyTimerCompletedToSw,
+  requestPersistentStorage,
+  scheduleBackgroundTimerAlarm,
   showLocalTimerNotification,
+  showRunningTimerNotification,
   syncPushSubscriptionWithServer,
   type LocalNotificationOptions,
+  type NotificationPermissionState,
 } from '@/lib/pwa';
 import {
   getActiveReminderSlot,
@@ -81,7 +89,9 @@ import {
 import {
   computeTimerDisplay,
   createInitialTimerState,
+  getBreakDurationSeconds,
   getFocusDurationSeconds,
+  getTimerAlarmKey,
   getTotalRounds,
   pauseTimer,
   reconcileTimer,
@@ -93,6 +103,8 @@ import {
 import { createUuid } from '@/lib/uuid';
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'failed';
+export type BackgroundAlarmState = 'off' | 'scheduling' | 'server' | 'local';
+export type NotifPromptContext = 'welcome' | 'timer' | null;
 
 export interface PadhakooAlertState {
   title: string;
@@ -171,7 +183,14 @@ interface AppContextValue {
   skipActiveBreak: () => void;
   dismissTimerNotice: () => void;
 
-  // Notifications
+  // Notifications & background timer alerts
+  notifPermission: NotificationPermissionState;
+  refreshNotifPermission: () => NotificationPermissionState;
+  backgroundAlarmState: BackgroundAlarmState;
+  notifPromptContext: NotifPromptContext;
+  openNotifPrompt: (context: 'welcome' | 'timer', force?: boolean) => void;
+  closeNotifPrompt: () => void;
+  syncTimerAlarmNow: (stateOverride?: TimerState, force?: boolean) => Promise<void>;
   sendPadhakooNotification: (title: string, body: string, options?: LocalNotificationOptions) => Promise<void>;
   sendTestNotification: () => Promise<{ ok: boolean; message: string }>;
   sendServerTestPush: () => Promise<{ ok: boolean; message: string }>;
@@ -200,6 +219,10 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 const BASE_TITLE = 'Padhakoo — Calm Study Timer & Daily Coach';
+const WELCOME_PROMPT_DISMISS_KEY = 'padhakoo.notifPromptDismissedAt.v1';
+const TIMER_PROMPT_DISMISS_KEY = 'padhakoo.timerNotifPromptDismissedAt.v1';
+const WELCOME_PROMPT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const TIMER_PROMPT_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<LocalAppData>(() => loadLocalAppData());
@@ -217,6 +240,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [availableUpdate, setAvailableUpdate] = useState<AppBuildInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [pushSyncKey, setPushSyncKey] = useState(0);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>(() =>
+    getNotificationPermissionState()
+  );
+  const [backgroundAlarmState, setBackgroundAlarmState] = useState<BackgroundAlarmState>(() =>
+    getNotificationPermissionState() === 'granted' ? 'local' : 'off'
+  );
+  const [notifPromptContext, setNotifPromptContext] = useState<NotifPromptContext>(null);
 
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -228,6 +258,125 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const toastTimerRef = useRef<number | null>(null);
   const autoPushSyncedUserRef = useRef<string | null>(null);
   const updateCheckInFlightRef = useRef(false);
+  const scheduledAlarmFingerprintRef = useRef<string | null>(null);
+  const scheduledServerKeysRef = useRef<Set<string>>(new Set());
+  const deliveredTimerKeysRef = useRef<Set<string>>(new Set());
+  const localFallbackTimeoutRef = useRef<number | null>(null);
+  const topicRescheduleTimeoutRef = useRef<number | null>(null);
+
+  const clearLocalFallbackTimeout = useCallback(() => {
+    if (localFallbackTimeoutRef.current !== null) {
+      window.clearTimeout(localFallbackTimeoutRef.current);
+      localFallbackTimeoutRef.current = null;
+    }
+  }, []);
+
+  const refreshNotifPermission = useCallback((): NotificationPermissionState => {
+    const perm = getNotificationPermissionState();
+    setNotifPermission(perm);
+    if (perm !== 'granted') {
+      setBackgroundAlarmState('off');
+      scheduledAlarmFingerprintRef.current = null;
+    } else {
+      setBackgroundAlarmState((prev) => (prev === 'off' ? 'local' : prev));
+    }
+    return perm;
+  }, []);
+
+  const openNotifPrompt = useCallback((context: 'welcome' | 'timer', force = false) => {
+    const perm = getNotificationPermissionState();
+    setNotifPermission(perm);
+    if (perm !== 'default') return;
+
+    if (!force) {
+      try {
+        const key = context === 'timer' ? TIMER_PROMPT_DISMISS_KEY : WELCOME_PROMPT_DISMISS_KEY;
+        const cooldown = context === 'timer' ? TIMER_PROMPT_COOLDOWN_MS : WELCOME_PROMPT_COOLDOWN_MS;
+        const last = Number(window.localStorage.getItem(key) || 0);
+        if (last > 0 && Date.now() - last < cooldown) return;
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    setNotifPromptContext(context);
+  }, []);
+
+  const closeNotifPrompt = useCallback(() => {
+    setNotifPromptContext(null);
+  }, []);
+
+  const syncTimerAlarmNow = useCallback(async (stateOverride?: TimerState, force = false) => {
+    const target = stateOverride ?? timerRef.current;
+    const perm = getNotificationPermissionState();
+    setNotifPermission(perm);
+
+    if (perm !== 'granted') {
+      setBackgroundAlarmState('off');
+      return;
+    }
+
+    if ((target.phase !== 'focus' && target.phase !== 'break') || target.endsAt === null) {
+      setBackgroundAlarmState('local');
+      return;
+    }
+
+    if (target.endsAt <= Date.now()) {
+      return;
+    }
+
+    const timerKey = getTimerAlarmKey(target);
+    if (!timerKey) return;
+
+    const cleanTopic = target.topic.trim().slice(0, 80);
+    const fingerprint = `${timerKey}|${cleanTopic}`;
+    if (!force && scheduledAlarmFingerprintRef.current === fingerprint) {
+      return;
+    }
+
+    if (!navigator.onLine) {
+      setBackgroundAlarmState('local');
+      return;
+    }
+
+    setBackgroundAlarmState('scheduling');
+    const breakInfo = getBreakDurationSeconds(
+      target.technique,
+      dataRef.current.settings.custom,
+      target.currentRound,
+      target.plannedDurationSec
+    );
+    const hasBreakAfter = target.phase === 'focus' && breakInfo.seconds > 0;
+    const breakMinutes = hasBreakAfter ? Math.max(1, Math.round(breakInfo.seconds / 60)) : 0;
+
+    const res = await scheduleBackgroundTimerAlarm({
+      timerKey,
+      phase: target.phase,
+      technique: target.technique,
+      topic: cleanTopic,
+      plannedDurationSec: target.plannedDurationSec,
+      hasBreakAfter,
+      breakMinutes,
+      isLongBreak: target.isLongBreak,
+      endsAt: target.endsAt,
+    });
+
+    // Guard against stale async completion if timer changed mid-flight
+    const latestKey = getTimerAlarmKey(timerRef.current);
+    if (latestKey !== timerKey) return;
+
+    if (res.ok) {
+      scheduledAlarmFingerprintRef.current = fingerprint;
+      scheduledServerKeysRef.current.add(timerKey);
+      if (scheduledServerKeysRef.current.size > 40) {
+        const first = scheduledServerKeysRef.current.values().next().value;
+        if (first) scheduledServerKeysRef.current.delete(first);
+      }
+      setBackgroundAlarmState('server');
+    } else {
+      setBackgroundAlarmState('local');
+    }
+  }, []);
 
   const showPadhakooAlert = useCallback((alert: PadhakooAlertState) => {
     setPadhakooAlert(alert);
@@ -843,43 +992,134 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const res = reconcileTimer(currentTimer, dataRef.current.settings.custom, now);
       if (res.event === 'none') return;
 
+      const completedTimerKey = getTimerAlarmKey(currentTimer);
+      const completedAt = currentTimer.endsAt ?? now;
+      const isRecent = now - completedAt < 5 * 60_000;
+
       persistTimer(res.state);
+      scheduledAlarmFingerprintRef.current = null;
+      void notifyTimerCompletedToSw(completedTimerKey);
+
+      if (res.state.phase === 'break') {
+        void syncTimerAlarmNow(res.state, true);
+      } else {
+        setBackgroundAlarmState(getNotificationPermissionState() === 'granted' ? 'local' : 'off');
+        if (completedTimerKey) {
+          void cancelBackgroundTimerAlarm(completedTimerKey);
+        }
+      }
+
       if (res.completedSession) {
         recordSession(res.completedSession);
       }
 
       if (notify) {
-        if (dataRef.current.settings.soundEnabled) {
+        if (dataRef.current.settings.soundEnabled && now - completedAt < 120_000) {
           playGentleChime(res.event === 'focus_complete' ? 'focus' : 'break');
         }
+
+        let title = 'Focus session complete!';
+        let body = 'Time for a gentle break.';
+        let ctaLabel = 'Open timer';
+        let phase: 'focus' | 'break' = 'focus';
+
         if (res.event === 'focus_complete') {
           const mins = res.completedSession ? Math.max(1, Math.round(res.completedSession.focusSeconds / 60)) : 0;
-          const title = res.state.completedNotice?.autoStopped
+          title = res.state.completedNotice?.autoStopped
             ? 'Flowtime auto-stopped at 4 hours'
-            : 'Focus session complete!';
-          const body = mins > 0
-            ? `Padhakoo saved ${mins} min of focus. Enjoy a calm break!`
+            : mins > 0
+              ? `Focus complete! (${mins} min done)`
+              : 'Focus session complete!';
+          body = mins > 0
+            ? res.state.phase === 'break'
+              ? `Saved ${mins} min of focus. Enjoy a calm break!`
+              : `Saved ${mins} min of focus. Great work!`
             : 'Time for a gentle break.';
-          if (document.hidden) {
-            void showLocalTimerNotification(title, body);
-          }
-          showToast(body);
+          ctaLabel = res.state.phase === 'break' ? 'Start break' : 'Open timer';
+          phase = 'focus';
         } else if (res.event === 'break_complete') {
-          const title = 'Break complete';
-          const body = 'Whenever you are ready, press Start for your next focus block.';
-          if (document.hidden) {
-            void showLocalTimerNotification(title, body);
-          }
-          showToast(body);
+          title = 'Break finished! Ready to continue?';
+          body = 'Whenever you are ready, press Start for your next focus block.';
+          ctaLabel = 'Start focus';
+          phase = 'break';
         }
+
+        if (document.hidden && isRecent) {
+          const alreadyDeliveredBySw = Boolean(
+            completedTimerKey && deliveredTimerKeysRef.current.has(completedTimerKey)
+          );
+          if (!alreadyDeliveredBySw) {
+            const notifyOpts: LocalNotificationOptions = {
+              kind: 'timer',
+              timerKey: completedTimerKey || undefined,
+              phase,
+              tag: completedTimerKey ? `padhakoo-timer-${completedTimerKey}` : `padhakoo-timer-${phase}`,
+              requireInteraction: true,
+              vibrate: [240, 100, 240, 100, 360],
+              ctaLabel,
+              url: '/timer',
+              mood: phase === 'focus' ? 'cheer' : 'focus',
+            };
+
+            const wasServerScheduled = Boolean(
+              completedTimerKey && scheduledServerKeysRef.current.has(completedTimerKey)
+            );
+            if (wasServerScheduled && navigator.onLine) {
+              clearLocalFallbackTimeout();
+              localFallbackTimeoutRef.current = window.setTimeout(() => {
+                localFallbackTimeoutRef.current = null;
+                if (completedTimerKey && deliveredTimerKeysRef.current.has(completedTimerKey)) {
+                  return;
+                }
+                void showLocalTimerNotification(title, body, notifyOpts);
+              }, 3500);
+            } else {
+              void showLocalTimerNotification(title, body, notifyOpts);
+            }
+          }
+        }
+        showToast(body);
       }
     },
-    [persistTimer, recordSession, showToast]
+    [persistTimer, recordSession, showToast, syncTimerAlarmNow, clearLocalFallbackTimeout]
   );
 
   useEffect(() => {
     runReconcile(Date.now(), true);
-  }, [runReconcile]);
+    if (
+      (timerRef.current.phase === 'focus' || timerRef.current.phase === 'break') &&
+      getNotificationPermissionState() === 'granted'
+    ) {
+      void syncTimerAlarmNow(timerRef.current);
+    }
+  }, [runReconcile, syncTimerAlarmNow]);
+
+  // Listen for Service Worker timer push delivery confirmations (works in both dev & prod)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwTimerMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; timerKey?: string } | null;
+      if (!msg?.type) return;
+      if (msg.type === 'PADHAKOO_TIMER_PUSH_DELIVERED') {
+        if (msg.timerKey) {
+          deliveredTimerKeysRef.current.add(msg.timerKey);
+          if (deliveredTimerKeysRef.current.size > 40) {
+            const first = deliveredTimerKeysRef.current.values().next().value;
+            if (first) deliveredTimerKeysRef.current.delete(first);
+          }
+        }
+        clearLocalFallbackTimeout();
+        runReconcile(Date.now(), true);
+      } else if (msg.type === 'PADHAKOO_TIMER_OPEN') {
+        void closeRunningTimerNotification();
+        runReconcile(Date.now(), true);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwTimerMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwTimerMessage);
+    };
+  }, [runReconcile, clearLocalFallbackTimeout]);
 
   useEffect(() => {
     if (timer.phase !== 'focus' && timer.phase !== 'break') {
@@ -899,8 +1139,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     update();
     const id = window.setInterval(update, 500);
-    return () => window.clearInterval(id);
-  }, [timer.phase, runReconcile]);
+
+    // Precision timeout directly at `endsAt` in addition to the 500ms UI tick
+    let precisionId: number | null = null;
+    if (timer.endsAt !== null) {
+      const msUntilEnd = Math.max(0, timer.endsAt - Date.now());
+      precisionId = window.setTimeout(() => {
+        const now = Date.now();
+        setTimerNow(now);
+        runReconcile(now, true);
+      }, Math.min(msUntilEnd, 2_000_000_000));
+    }
+
+    return () => {
+      window.clearInterval(id);
+      if (precisionId !== null) window.clearTimeout(precisionId);
+    };
+  }, [timer.phase, timer.endsAt, runReconcile]);
 
   useEffect(() => {
     const active = timer.phase === 'focus' || timer.phase === 'break';
@@ -934,21 +1189,62 @@ export function AppProvider({ children }: { children: ReactNode }) {
       void requestLock();
     } else {
       void releaseLock();
+      void closeRunningTimerNotification();
     }
 
     const onVisibility = () => {
-      if (!document.hidden && active) {
-        runReconcile(Date.now(), true);
-        void requestLock();
+      const currentTimer = timerRef.current;
+      const isRunning = currentTimer.phase === 'focus' || currentTimer.phase === 'break';
+      if (document.hidden) {
+        if (
+          isRunning &&
+          currentTimer.endsAt !== null &&
+          currentTimer.endsAt > Date.now() &&
+          getNotificationPermissionState() === 'granted'
+        ) {
+          const endLabel = new Date(currentTimer.endsAt).toLocaleTimeString([], {
+            hour: 'numeric',
+            minute: '2-digit',
+          });
+          const title =
+            currentTimer.phase === 'break'
+              ? `${currentTimer.isLongBreak ? 'Long break' : 'Break'} running`
+              : currentTimer.technique === 'flowtime'
+                ? 'Flowtime running'
+                : 'Focus timer running';
+          const body =
+            currentTimer.technique === 'flowtime' && currentTimer.phase === 'focus'
+              ? 'Counting up in the background · Tap to return.'
+              : `Ends at ${endLabel} · Padhakoo will alert you when done.`;
+          void showRunningTimerNotification(title, body);
+        }
+      } else {
+        void closeRunningTimerNotification();
+        refreshNotifPermission();
+        if (isRunning) {
+          runReconcile(Date.now(), true);
+          void requestLock();
+          if (getNotificationPermissionState() === 'granted') {
+            void syncTimerAlarmNow(timerRef.current);
+          }
+        }
       }
     };
 
+    const onPageShow = () => {
+      void closeRunningTimerNotification();
+      refreshNotifPermission();
+      runReconcile(Date.now(), true);
+    };
+
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onPageShow);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onPageShow);
       void releaseLock();
     };
-  }, [timer.phase, runReconcile]);
+  }, [timer.phase, runReconcile, refreshNotifPermission, syncTimerAlarmNow]);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -971,12 +1267,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const handleOnline = () => {
       setIsOnline(true);
       if (dataRef.current.accountUsername) void triggerSync(false);
+      if (
+        (timerRef.current.phase === 'focus' || timerRef.current.phase === 'break') &&
+        getNotificationPermissionState() === 'granted'
+      ) {
+        void syncTimerAlarmNow(timerRef.current, true);
+      }
     };
     const handleOffline = () => {
       setIsOnline(false);
       if (dataRef.current.accountUsername) setSyncStatus('offline');
+      if (getNotificationPermissionState() === 'granted') {
+        setBackgroundAlarmState('local');
+      }
     };
     const handleFocus = () => {
+      refreshNotifPermission();
       runReconcile(Date.now(), true);
       if (dataRef.current.accountUsername && navigator.onLine) void triggerSync(false);
     };
@@ -994,7 +1300,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [triggerSync, runReconcile]);
+  }, [triggerSync, runReconcile, refreshNotifPermission, syncTimerAlarmNow]);
 
   // --- Profile & Settings ---
   const setProfileName = useCallback(
@@ -1223,13 +1529,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const setTimerTopic = useCallback(
     (topic: string) => {
-      persistTimer({ ...timerRef.current, topic: topic.slice(0, 80) });
+      const next = { ...timerRef.current, topic: topic.slice(0, 80) };
+      persistTimer(next);
+      if (
+        (next.phase === 'focus' || next.phase === 'break') &&
+        getNotificationPermissionState() === 'granted'
+      ) {
+        if (topicRescheduleTimeoutRef.current !== null) {
+          window.clearTimeout(topicRescheduleTimeoutRef.current);
+        }
+        topicRescheduleTimeoutRef.current = window.setTimeout(() => {
+          topicRescheduleTimeoutRef.current = null;
+          void syncTimerAlarmNow(timerRef.current);
+        }, 1200);
+      }
     },
-    [persistTimer]
+    [persistTimer, syncTimerAlarmNow]
   );
 
   const startTimer = useCallback(() => {
     unlockAudio();
+    requestPersistentStorage();
+    clearLocalFallbackTimeout();
     const now = Date.now();
     const next = startFocusBlock(
       timerRef.current,
@@ -1239,26 +1560,57 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
     setTimerNow(now);
     persistTimer(next);
-  }, [persistTimer]);
+    scheduledAlarmFingerprintRef.current = null;
+
+    const perm = refreshNotifPermission();
+    if (perm === 'granted') {
+      void syncTimerAlarmNow(next, true);
+    } else if (perm === 'default') {
+      openNotifPrompt('timer', false);
+    }
+  }, [persistTimer, clearLocalFallbackTimeout, refreshNotifPermission, syncTimerAlarmNow, openNotifPrompt]);
 
   const pauseActiveTimer = useCallback(() => {
+    clearLocalFallbackTimeout();
+    const prevKey = getTimerAlarmKey(timerRef.current);
     const now = Date.now();
     setTimerNow(now);
     persistTimer(pauseTimer(timerRef.current, now));
-  }, [persistTimer]);
+    scheduledAlarmFingerprintRef.current = null;
+    setBackgroundAlarmState(getNotificationPermissionState() === 'granted' ? 'local' : 'off');
+    void closeRunningTimerNotification();
+    void cancelBackgroundTimerAlarm(prevKey || undefined);
+  }, [persistTimer, clearLocalFallbackTimeout]);
 
   const resumeActiveTimer = useCallback(() => {
     unlockAudio();
+    requestPersistentStorage();
+    clearLocalFallbackTimeout();
     const now = Date.now();
+    const next = resumeTimer(timerRef.current, now);
     setTimerNow(now);
-    persistTimer(resumeTimer(timerRef.current, now));
-  }, [persistTimer]);
+    persistTimer(next);
+    scheduledAlarmFingerprintRef.current = null;
+
+    const perm = refreshNotifPermission();
+    if (perm === 'granted') {
+      void syncTimerAlarmNow(next, true);
+    } else if (perm === 'default') {
+      openNotifPrompt('timer', false);
+    }
+  }, [persistTimer, clearLocalFallbackTimeout, refreshNotifPermission, syncTimerAlarmNow, openNotifPrompt]);
 
   const stopActiveTimer = useCallback(() => {
+    clearLocalFallbackTimeout();
+    const prevKey = getTimerAlarmKey(timerRef.current);
     const now = Date.now();
     const res = stopTimerEarly(timerRef.current, dataRef.current.settings.custom, now);
     setTimerNow(now);
     persistTimer(res.state);
+    scheduledAlarmFingerprintRef.current = null;
+    setBackgroundAlarmState(getNotificationPermissionState() === 'granted' ? 'local' : 'off');
+    void closeRunningTimerNotification();
+    void cancelBackgroundTimerAlarm(prevKey || undefined);
     if (res.completedSession) {
       recordSession(res.completedSession);
       const mins = Math.max(1, Math.round(res.completedSession.focusSeconds / 60));
@@ -1266,13 +1618,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } else {
       showToast('Session under 1 minute was not saved.');
     }
-  }, [persistTimer, recordSession, showToast]);
+  }, [persistTimer, recordSession, showToast, clearLocalFallbackTimeout]);
 
   const skipActiveBreak = useCallback(() => {
+    clearLocalFallbackTimeout();
+    const prevKey = getTimerAlarmKey(timerRef.current);
     const res = skipBreak(timerRef.current, dataRef.current.settings.custom);
     persistTimer(res.state);
     setTimerNow(Date.now());
-  }, [persistTimer]);
+    scheduledAlarmFingerprintRef.current = null;
+    setBackgroundAlarmState(getNotificationPermissionState() === 'granted' ? 'local' : 'off');
+    void closeRunningTimerNotification();
+    void cancelBackgroundTimerAlarm(prevKey || undefined);
+  }, [persistTimer, clearLocalFallbackTimeout]);
 
   const dismissTimerNotice = useCallback(() => {
     persistTimer({ ...timerRef.current, completedNotice: null });
@@ -1307,6 +1665,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const resetAllData = useCallback(() => {
+    clearLocalFallbackTimeout();
+    void closeRunningTimerNotification();
+    void cancelBackgroundTimerAlarm();
+    scheduledAlarmFingerprintRef.current = null;
     clearLocalAppData();
     const empty = createEmptyAppData();
     dataRef.current = empty;
@@ -1318,7 +1680,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSyncError(null);
     document.title = BASE_TITLE;
     showToast('All local data cleared.');
-  }, [showToast]);
+  }, [showToast, clearLocalFallbackTimeout]);
 
   // --- Account helpers ---
   const applyAuthenticatedSession = useCallback(
@@ -1351,6 +1713,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     await apiRequest('/api/auth/logout', { method: 'POST', timeoutMs: 15_000 });
+    clearLocalFallbackTimeout();
+    void closeRunningTimerNotification();
+    void cancelBackgroundTimerAlarm();
+    scheduledAlarmFingerprintRef.current = null;
     autoPushSyncedUserRef.current = null;
     clearLocalAppData();
     const empty = createEmptyAppData();
@@ -1370,6 +1736,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!res.ok) {
       return { ok: false, error: res.error || 'Could not delete account.' };
     }
+    clearLocalFallbackTimeout();
+    void closeRunningTimerNotification();
+    scheduledAlarmFingerprintRef.current = null;
+    autoPushSyncedUserRef.current = null;
     clearLocalAppData();
     const empty = createEmptyAppData();
     dataRef.current = empty;
@@ -1380,7 +1750,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSyncStatus('idle');
     setSyncError(null);
     return { ok: true };
-  }, []);
+  }, [clearLocalFallbackTimeout]);
 
   const value: AppContextValue = {
     data,
@@ -1422,6 +1792,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     stopActiveTimer,
     skipActiveBreak,
     dismissTimerNotice,
+    notifPermission,
+    refreshNotifPermission,
+    backgroundAlarmState,
+    notifPromptContext,
+    openNotifPrompt,
+    closeNotifPrompt,
+    syncTimerAlarmNow,
     sendPadhakooNotification,
     sendTestNotification,
     sendServerTestPush,
