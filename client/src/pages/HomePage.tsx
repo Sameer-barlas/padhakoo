@@ -7,8 +7,10 @@ import {
   TECHNIQUE_MAP,
   formatReminderSlotLabel,
 } from '@shared/constants';
+import { resolveFireTier } from '@shared/notifications';
+import { FireIcon3D } from '@/components/FireIcon3D';
+import { PadhakooAnimatedBird } from '@/components/PadhakooAnimatedBird';
 import { ProgressRing } from '@/components/ProgressRing';
-import { SproutMark } from '@/components/SproutMark';
 import { useApp } from '@/context/AppContext';
 import { formatMinutesAsHours, getGreetingForHour } from '@/lib/dates';
 import { getCurrentMascotMessage, getNextReminderSlotLabel } from '@/lib/reminders';
@@ -38,6 +40,7 @@ export function HomePage() {
 
   const activeCustomGoals = data.customGoals.filter((g) => !g.deleted);
   const isAtRisk = stats.streak.status === 'at_risk' && stats.streak.streak > 0;
+  const fireTier = resolveFireTier(stats.streak.streak, stats.streak.status, stats.todayBonusMinutes > 0);
 
   const mascotCopy = getCurrentMascotMessage(name, {
     todayMinutes: stats.todayMinutes,
@@ -88,6 +91,10 @@ export function HomePage() {
       badgeLabel: mascotCopy.badgeLabel,
       ctaLabel: mascotCopy.ctaLabel,
       slot: activeSlots[0],
+      bird: mascotCopy.bird,
+      animation: mascotCopy.animation,
+      fireTier: mascotCopy.fireTier,
+      comicEffect: mascotCopy.comicEffect,
     });
   };
 
@@ -140,52 +147,39 @@ export function HomePage() {
               </p>
             </div>
 
-            {/* Streak & Fire Stage */}
+            {/* Streak & Volumetric 3D/4D Fire Stage */}
             <div
-              className={`rounded-2xl px-4 py-3.5 flex items-center gap-3.5 max-w-md ${
-                isAtRisk
-                  ? 'bg-[#FFF0E0] border border-[#FB923C]'
-                  : stats.streak.status === 'done_today'
-                    ? 'bg-gradient-to-r from-[#FFF6E5] to-[#FEF2DC] border border-[#F6D79C]'
-                    : 'bg-[#FAFBF7] border border-[#E9EFEA]'
+              className={`rounded-2xl px-4 py-3 flex items-center gap-3.5 max-w-md ${
+                fireTier === 'super'
+                  ? 'bg-gradient-to-r from-[#E0F2FE] via-[#F3E8FF] to-[#FEF3C7] border border-[#C4B5FD]'
+                  : isAtRisk
+                    ? 'bg-gradient-to-r from-[#FFF0E0] to-[#FFE4E6] border border-[#FB923C]'
+                    : stats.streak.status === 'done_today'
+                      ? 'bg-gradient-to-r from-[#FFF6E5] to-[#FEF2DC] border border-[#F6D79C]'
+                      : 'bg-[#FAFBF7] border border-[#E9EFEA]'
               }`}
             >
-              <div
-                className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
-                  stats.streak.status === 'done_today'
-                    ? 'bg-gradient-to-br from-[#FF6B00] to-[#F5A524]'
-                    : isAtRisk
-                      ? 'bg-[#EA580C]'
-                      : stats.streak.streak > 0
-                        ? 'bg-[#FEF5E4]'
-                        : 'bg-white'
-                }`}
-                aria-hidden="true"
-              >
-                <Flame
-                  className={`w-7 h-7 ${
-                    stats.streak.status === 'done_today'
-                      ? 'text-white fill-white'
-                      : isAtRisk
-                        ? 'text-white fill-white animate-flame-pulse'
-                        : stats.streak.streak > 0
-                          ? 'text-[#F5A524] fill-[#F5A524]'
-                          : 'text-[#9BA89F]'
-                  }`}
-                />
+              <div className="shrink-0 flex items-center justify-center">
+                <FireIcon3D tier={fireTier} size={52} withSparks={fireTier !== 'idle'} />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-base font-extrabold text-[#1F2A24] tabular-nums">
                     {stats.streak.streak}-day streak
                   </span>
-                  <span className="text-xs font-semibold text-[#5F6B63]">
-                    · Best {stats.streak.longestStreak}d · {stats.plant.label}
+                  <span
+                    className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
+                      fireTier === 'super'
+                        ? 'bg-gradient-to-r from-[#0284C7] to-[#7C3AED] text-white'
+                        : 'text-[#5F6B63] bg-white/75'
+                    }`}
+                  >
+                    {fireTier === 'super' ? '4D Super Flame' : `Best ${stats.streak.longestStreak}d`}
                   </span>
                 </div>
                 <p
                   className={`text-xs mt-0.5 leading-snug flex items-center gap-1.5 ${
-                    isAtRisk ? 'text-[#C2410C] font-bold' : 'text-[#5F6B63]'
+                    isAtRisk ? 'text-[#B91C1C] font-bold' : 'text-[#5F6B63]'
                   }`}
                 >
                   {isAtRisk ? <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> : null}
@@ -241,37 +235,38 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Duolingo-style Padhakoo Motivational Coach Card */}
+      {/* Duolingo-style Padhakoo Motivational Coach Card (Transparent 3D Cutout Bird!) */}
       <section
-        className={`card-surface p-5 md:p-6 overflow-hidden relative ${
-          mascotCopy.mood === 'alert'
-            ? 'bg-gradient-to-br from-[#FFF6E5] via-[#FFFDF7] to-[#E6F4EC] border-[#F6D79C]'
-            : mascotCopy.mood === 'cheer'
-              ? 'bg-gradient-to-br from-[#EBF8F1] via-[#F9FCF9] to-[#FFF6E5] border-[#C8E4D3]'
-              : 'bg-gradient-to-br from-[#EFF6F3] via-[#FAFBF7] to-[#FFFFFF] border-[#D8E7DF]'
+        className={`card-surface p-5 md:p-6 overflow-visible relative ${
+          mascotCopy.fireTier === 'super'
+            ? 'bg-gradient-to-br from-[#E0F2FE] via-[#F5F3FF] to-[#FEF9EC] border-[#C4B5FD]'
+            : mascotCopy.mood === 'alert'
+              ? 'bg-gradient-to-br from-[#FFF6E5] via-[#FFFDF7] to-[#FEE2E2] border-[#F6D79C]'
+              : mascotCopy.mood === 'cheer'
+                ? 'bg-gradient-to-br from-[#EBF8F1] via-[#F9FCF9] to-[#FFF6E5] border-[#C8E4D3]'
+                : 'bg-gradient-to-br from-[#EFF6F3] via-[#FAFBF7] to-[#FFFFFF] border-[#D8E7DF]'
         }`}
         aria-label="Padhakoo daily coach"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
           <button
             type="button"
             onClick={handlePreviewCoachPopup}
             aria-label="Open Padhakoo motivational view"
-            className="shrink-0 self-center sm:self-auto group cursor-pointer focus-visible:outline-none"
+            className="shrink-0 self-center sm:self-auto group cursor-pointer focus-visible:outline-none relative"
           >
-            <div className="relative">
-              <SproutMark
-                size={96}
-                variant={mascotCopy.mood}
-                className="ring-4 ring-white shadow-md group-hover:scale-105 transition-transform animate-padhakoo-float"
-              />
-              {stats.streak.streak > 0 ? (
-                <span className="absolute -bottom-1.5 -right-1.5 inline-flex items-center gap-1 rounded-full bg-[#1F2A24] text-white px-2.5 py-0.5 text-[11px] font-extrabold shadow-sm tabular-nums">
-                  <Flame className="w-3 h-3 text-[#F5A524]" />
-                  {stats.streak.streak}d
-                </span>
-              ) : null}
-            </div>
+            <PadhakooAnimatedBird
+              bird={mascotCopy.bird}
+              animation={mascotCopy.animation}
+              effect={mascotCopy.comicEffect}
+              size={132}
+            />
+            {stats.streak.streak > 0 ? (
+              <span className="absolute bottom-0 right-0 z-30 inline-flex items-center gap-0.5 rounded-full bg-white/95 pl-1 pr-2 py-0.5 text-[11px] font-extrabold text-[#1F2A24] shadow-md tabular-nums">
+                <FireIcon3D tier={fireTier} size={18} />
+                {stats.streak.streak}d
+              </span>
+            ) : null}
           </button>
 
           <div className="flex-1 min-w-0 space-y-2">

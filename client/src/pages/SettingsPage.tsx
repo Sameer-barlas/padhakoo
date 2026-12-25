@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { BellRing, CheckCircle2, Download, Loader2, LogOut, RefreshCw, Send, Sparkles, Trash2, Upload } from 'lucide-react';
+import { BellRing, CheckCircle2, Download, ExternalLink, LayoutGrid, Loader2, LogOut, RefreshCw, Send, Sparkles, Trash2, Upload } from 'lucide-react';
 import { DEFAULT_REMINDER_SLOTS, formatReminderSlotLabel } from '@shared/constants';
+import { resolveFireTier } from '@shared/notifications';
+import { FireIcon3D } from '@/components/FireIcon3D';
+import { NotificationGalleryModal } from '@/components/NotificationGalleryModal';
+import { PadhakooAnimatedBird } from '@/components/PadhakooAnimatedBird';
+import { launchPopoutWidget } from '@/components/PadhakooFloatingWidget';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { useApp } from '@/context/AppContext';
 import { AuthModal } from '@/features/sync/AuthModal';
@@ -21,6 +26,7 @@ interface PushStatusResponse {
 export function SettingsPage() {
   const {
     data,
+    stats,
     health,
     syncStatus,
     syncError,
@@ -46,6 +52,7 @@ export function SettingsPage() {
 
   const [nameInput, setNameInput] = useState(data.profile?.name || '');
   const [authOpen, setAuthOpen] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
@@ -212,6 +219,30 @@ export function SettingsPage() {
       }
     } finally {
       setServerPushBusy(false);
+    }
+  };
+
+  const widgetEnabled = data.settings.widgetEnabled ?? true;
+  const fireTier = resolveFireTier(stats.streak.streak, stats.streak.status, stats.todayBonusMinutes > 0);
+  const widgetBird =
+    fireTier === 'risk'
+      ? 'dramatic'
+      : fireTier === 'super' || stats.streak.status === 'done_today'
+        ? 'party'
+        : 'wave';
+
+  const handlePopoutWidget = async () => {
+    const ok = await launchPopoutWidget({
+      streak: stats.streak.streak,
+      todayMinutes: stats.todayMinutes,
+      goalMinutes: stats.dailyGoalMinutes,
+      fireTier,
+      bird: widgetBird,
+    });
+    if (!ok) {
+      showToast('Pop-up blocked — allow pop-ups in your browser to float the widget window.');
+    } else {
+      showToast('Floating Padhakoo widget opened!');
     }
   };
 
@@ -533,6 +564,15 @@ export function SettingsPage() {
             <span>Test Padhakoo alert</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setGalleryOpen(true)}
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F3E8FF] text-[#6D28D9] text-sm font-bold hover:bg-[#E9D5FF] transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Preview all 32 animations</span>
+          </button>
+
           {data.accountUsername && !pushNotSetUp && pushStatus && pushStatus.subscriptionCount > 0 ? (
             <button
               type="button"
@@ -652,6 +692,89 @@ export function SettingsPage() {
             Sign in or create account
           </button>
         )}
+      </section>
+
+      {/* Home & Floating Padhakoo Bird Widget (NO Background!) */}
+      <section className="card-surface p-5 md:p-6 space-y-4 overflow-visible">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-extrabold text-[#1F2A24] flex items-center gap-2">
+              <LayoutGrid className="w-5 h-5 text-[#227A52]" />
+              <span>Padhakoo widget</span>
+            </h2>
+            <p className="text-sm text-[#5F6B63]">
+              Keep the transparent Padhakoo bird &amp; your glowing 3D streak flame floating right in view!
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={widgetEnabled}
+            onClick={() => {
+              updateSettings({ widgetEnabled: !widgetEnabled });
+              showToast(!widgetEnabled ? 'Floating Padhakoo widget enabled!' : 'Floating widget hidden.');
+            }}
+            className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
+              widgetEnabled ? 'bg-[#227A52]' : 'bg-[#CFD8D2]'
+            }`}
+          >
+            <span
+              className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                widgetEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+            <span className="sr-only">Toggle floating widget</span>
+          </button>
+        </div>
+
+        {/* Live Transparent Bird Widget Preview */}
+        <div className="rounded-3xl bg-gradient-to-br from-[#E6F4EC] via-[#F7FBF8] to-[#FFF4DF] border border-[#D8EAE0] p-4 flex flex-col sm:flex-row items-center gap-4">
+          <div className="relative shrink-0 flex items-end justify-center">
+            <PadhakooAnimatedBird
+              bird={widgetBird}
+              animation={fireTier === 'risk' ? 'wiggle' : fireTier === 'super' ? 'party' : 'peek'}
+              effect={fireTier === 'super' ? 'confetti' : fireTier === 'risk' ? 'embers' : 'sparks'}
+              size={112}
+            />
+            <div className="absolute -bottom-1 -right-1">
+              <FireIcon3D tier={fireTier} size={34} withSparks />
+            </div>
+          </div>
+
+          <div className="flex-1 text-center sm:text-left space-y-2">
+            <p className="text-base font-extrabold text-[#1F2A24] tabular-nums">
+              {stats.streak.streak}-day streak · {stats.todayMinutes}/{stats.dailyGoalMinutes} min today
+            </p>
+            <p className="text-xs text-[#4C5951] leading-relaxed">
+              No background box — just Padhakoo floating with your live 3D/4D flame! On laptop, pop it out as a mini window over PDFs &amp; lectures.
+            </p>
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void handlePopoutWidget()}
+                className="inline-flex items-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#227A52] text-white text-xs font-extrabold hover:bg-[#1B6443] transition-colors cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Pop out floating window</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGalleryOpen(true)}
+                className="inline-flex items-center gap-2 min-h-[40px] px-4 rounded-xl bg-white border border-[#DCE6DF] text-[#1F2A24] text-xs font-extrabold hover:bg-[#F3F6F3] transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#227A52]" />
+                <span>See all bird moods</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-[#FAFBF7] border border-[#E6ECE7] p-3.5 text-xs text-[#4C5951] space-y-1.5 leading-relaxed">
+          <p className="font-extrabold text-[#1F2A24]">Add to your phone or PC widget board:</p>
+          <p>• <strong>Windows Edge / PWA:</strong> Open installed Padhakoo → click the Widgets icon on taskbar (<code className="text-[11px]">Win + W</code>) → pin <strong>Padhakoo Streak &amp; Coach</strong>.</p>
+          <p>• <strong>Android:</strong> Install Padhakoo via Chrome → long-press the app icon → drag the quick-launch shortcut to your home screen.</p>
+          <p>• <strong>iPhone (Safari):</strong> Tap <strong>Share → Add to Home Screen</strong> so notifications &amp; the Padhakoo icon stay one tap away.</p>
+        </div>
       </section>
 
       {/* Install App & Auto-Updates */}
@@ -775,6 +898,7 @@ export function SettingsPage() {
       </section>
 
       <AuthModal open={authOpen} initialMode="login" onClose={() => setAuthOpen(false)} />
+      <NotificationGalleryModal open={galleryOpen} onClose={() => setGalleryOpen(false)} />
     </div>
   );
 }
