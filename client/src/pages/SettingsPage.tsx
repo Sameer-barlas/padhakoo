@@ -1,12 +1,22 @@
-import { useRef, useState, type ChangeEvent } from 'react';
-import { BellRing, Download, Loader2, LogOut, RefreshCw, Trash2, Upload } from 'lucide-react';
-import { DEFAULT_REMINDER_SLOTS, REMINDER_SLOT_LABELS } from '@shared/constants';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { BellRing, CheckCircle2, Download, Loader2, LogOut, RefreshCw, Send, Sparkles, Trash2, Upload } from 'lucide-react';
+import { DEFAULT_REMINDER_SLOTS, formatReminderSlotLabel } from '@shared/constants';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { useApp } from '@/context/AppContext';
 import { AuthModal } from '@/features/sync/AuthModal';
 import { apiRequest } from '@/lib/api';
-import { urlBase64ToUint8Array } from '@/lib/pwa';
+import { getAppBuildInfo } from '@/lib/appUpdate';
+import { syncPushSubscriptionWithServer } from '@/lib/pwa';
 import { buildBackupPayload, parseBackupFile } from '@/lib/storage';
+
+interface PushStatusResponse {
+  configured: boolean;
+  subscriptionCount: number;
+  schedulerActive: boolean;
+  timezone: string;
+  lastSentAt: string | null;
+  lastSentSlot: string | null;
+}
 
 export function SettingsPage() {
   const {
@@ -19,6 +29,13 @@ export function SettingsPage() {
     updateCustomDurations,
     updateSettings,
     sendTestNotification,
+    sendServerTestPush,
+    pushSyncKey,
+    refreshPushSync,
+    availableUpdate,
+    checkingUpdate,
+    runUpdateCheck,
+    installPendingUpdate,
     importBackupData,
     resetAllData,
     triggerSync,
@@ -34,11 +51,38 @@ export function SettingsPage() {
   const [backupError, setBackupError] = useState<string | null>(null);
   const [reminderError, setReminderError] = useState<string | null>(null);
   const [reminderBusy, setReminderBusy] = useState(false);
+  const [serverPushBusy, setServerPushBusy] = useState(false);
+  const [pushStatus, setPushStatus] = useState<PushStatusResponse | null>(null);
   const [logoutWarning, setLogoutWarning] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const buildInfo = getAppBuildInfo();
+  const notifPermission =
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported';
+
   const pushNotSetUp = health !== null && !health.pushConfigured;
   const authNotSetUp = health !== null && (!health.dbConfigured || !health.authConfigured);
+
+  useEffect(() => {
+    if (!data.accountUsername || pushNotSetUp) {
+      setPushStatus(null);
+      return;
+    }
+    let cancelled = false;
+    void apiRequest<PushStatusResponse>('/api/push/status', {
+      method: 'GET',
+      timeoutMs: 15_000,
+    }).then((res) => {
+      if (!cancelled && res.ok && res.data) {
+        setPushStatus(res.data);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [data.accountUsername, pushNotSetUp, pushSyncKey]);
 
   const selectedSlots =
     Array.isArray(data.settings.reminderTimes) && data.settings.reminderTimes.length > 0
@@ -87,7 +131,7 @@ export function SettingsPage() {
       } catch {
         // Ignore unsubscribe error
       }
-      showToast('Daily Hud Hud reminders paused.');
+      showToast('Daily Padhakoo reminders paused.');
       return;
     }
 
@@ -108,44 +152,66 @@ export function SettingsPage() {
       updateSettings({ reminderEnabled: true });
 
       // Also subscribe to background Web Push when signed in and MongoDB push keys are ready
-      if (data.accountUsername && !pushNotSetUp && 'serviceWorker' in navigator) {
-        const keyRes = await apiRequest<{ configured: boolean; publicKey: string }>(
-          '/api/push/public-key',
-          { method: 'GET', timeoutMs: 25_000 }
-        );
-        if (keyRes.ok && keyRes.data?.publicKey) {
-          const reg = await navigator.serviceWorker.ready;
-          const appServerKey = urlBase64ToUint8Array(keyRes.data.publicKey);
-          const existing = await reg.pushManager.getSubscription();
-          const subscription =
-            existing ||
-            (await reg.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: appServerKey.buffer as ArrayBuffer,
-            }));
-
-          const json = subscription.toJSON();
-          if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
-            await apiRequest('/api/push/subscribe', {
-              method: 'POST',
-              timeoutMs: 30_000,
-              body: JSON.stringify({
-                endpoint: json.endpoint,
-                keys: {
-                  p256dh: json.keys.p256dh,
-                  auth: json.keys.auth,
-                },
-              }),
-            });
-          }
+      let pushSubscribed = false;
+      if (data.accountUsername && !pushNotSetUp) {
+        const subRes = await syncPushSubscriptionWithServer();
+        pushSubscribed = subRes.ok;
+        if (subRes.ok) {
+          refreshPushSync();
+        } else if (subRes.reason) {
+          setReminderError(`In-app alerts are ON, but background push needs attention (${subRes.reason}).`);
         }
       }
 
-      showToast('Hud Hud reminders active for 12 AM, 6 AM, 9 AM, and 11 AM!');
+      const activeLabels = selectedSlots.slice().sort().map(formatReminderSlotLabel).join(', ');
+      if (pushSubscribed) {
+        showToast(`Padhakoo push & alerts active for ${activeLabels}!`);
+      } else {
+        showToast(`Padhakoo alerts active for ${activeLabels}!`);
+      }
     } catch {
       setReminderError('Browser notifications enabled, though background push could not connect yet.');
     } finally {
       setReminderBusy(false);
+    }
+  };
+
+  const handleConnectPush = async () => {
+    setReminderError(null);
+    setReminderBusy(true);
+    try {
+      if ('Notification' in window && Notification.permission !== 'granted') {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') {
+          setReminderError('Notifications were blocked. Allow them in your browser settings first.');
+          return;
+        }
+      }
+      updateSettings({ reminderEnabled: true });
+      const res = await syncPushSubscriptionWithServer();
+      if (!res.ok) {
+        setReminderError(res.reason || 'Could not subscribe this device for closed-app push.');
+        return;
+      }
+      refreshPushSync();
+      showToast('This device is now connected for closed-app Padhakoo push alerts!');
+    } finally {
+      setReminderBusy(false);
+    }
+  };
+
+  const handleServerTestPush = async () => {
+    setReminderError(null);
+    setServerPushBusy(true);
+    try {
+      const res = await sendServerTestPush();
+      if (!res.ok) {
+        setReminderError(res.message);
+      } else {
+        showToast(res.message);
+      }
+    } finally {
+      setServerPushBusy(false);
     }
   };
 
@@ -220,7 +286,7 @@ export function SettingsPage() {
           Settings
         </h1>
         <p className="mt-1 text-sm text-[#5F6B63]">
-          Customize your timer, Hud Hud daily check-ins, backup, and cross-device account.
+          Customize your timer, Padhakoo daily check-ins, backup, and cross-device account.
         </p>
       </div>
 
@@ -342,11 +408,11 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* Hud Hud 4x Daily Reminders */}
+      {/* Padhakoo 4x Daily Reminders */}
       <section className="card-surface p-5 md:p-6 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-extrabold text-[#1F2A24]">Hud Hud daily reminders</h2>
+            <h2 className="text-lg font-extrabold text-[#1F2A24]">Padhakoo daily reminders</h2>
             <p className="text-sm text-[#5F6B63]">
               Get motivating check-ins until you finish today&apos;s simple 25-minute minimum goal.
             </p>
@@ -370,6 +436,57 @@ export function SettingsPage() {
           </button>
         </div>
 
+        {/* Real Notification Status Diagnostics */}
+        <div className="rounded-2xl bg-[#FAFBF7] border border-[#E6ECE7] p-3.5 space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="font-bold text-[#1F2A24]">Browser permission</span>
+            <span
+              className={`font-extrabold px-2.5 py-0.5 rounded-full ${
+                notifPermission === 'granted'
+                  ? 'bg-[#E6F4EC] text-[#227A52]'
+                  : notifPermission === 'denied'
+                    ? 'bg-[#F8E7E4] text-[#B43D2C]'
+                    : 'bg-[#FEF5E4] text-[#8F5500]'
+              }`}
+            >
+              {notifPermission === 'granted'
+                ? 'Allowed'
+                : notifPermission === 'denied'
+                  ? 'Blocked in browser'
+                  : notifPermission === 'unsupported'
+                    ? 'Not supported'
+                    : 'Needs permission'}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="font-bold text-[#1F2A24]">Closed-app push</span>
+            <span
+              className={`font-extrabold px-2.5 py-0.5 rounded-full ${
+                pushStatus && pushStatus.subscriptionCount > 0
+                  ? 'bg-[#E6F4EC] text-[#227A52]'
+                  : 'bg-[#F1F5F2] text-[#5F6B63]'
+              }`}
+            >
+              {pushNotSetUp
+                ? 'Server DB not connected'
+                : !data.accountUsername
+                  ? 'Sign in required'
+                  : pushStatus
+                    ? pushStatus.subscriptionCount > 0
+                      ? `Connected (${pushStatus.subscriptionCount} device${pushStatus.subscriptionCount === 1 ? '' : 's'})`
+                      : 'Not connected yet'
+                    : 'Checking...'}
+            </span>
+          </div>
+
+          {pushStatus?.lastSentAt ? (
+            <p className="text-[11px] text-[#5F6B63]">
+              Last reminder sent: {new Date(pushStatus.lastSentAt).toLocaleString()} ({formatReminderSlotLabel(pushStatus.lastSentSlot || '')})
+            </p>
+          ) : null}
+        </div>
+
         <div>
           <p className="text-sm font-bold text-[#1F2A24] mb-2">Daily check-in times</p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -387,25 +504,46 @@ export function SettingsPage() {
                       : 'bg-[#FAFBF7] text-[#5F6B63] border border-[#E6ECE7] hover:text-[#1F2A24]'
                   }`}
                 >
-                  {REMINDER_SLOT_LABELS[slot] || slot}
+                  {formatReminderSlotLabel(slot)}
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {notifPermission !== 'granted' || (data.accountUsername && !pushNotSetUp && (!pushStatus || pushStatus.subscriptionCount === 0)) ? (
+            <button
+              type="button"
+              disabled={reminderBusy}
+              onClick={() => void handleConnectPush()}
+              className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#227A52] text-white text-sm font-bold hover:bg-[#1B6443] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {reminderBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+              <span>{notifPermission !== 'granted' ? 'Allow notifications' : 'Connect push'}</span>
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={() => void handleTestNotification()}
             className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#E6F4EC] text-[#227A52] text-sm font-bold hover:bg-[#d7ecdf] transition-colors cursor-pointer"
           >
             <BellRing className="w-4 h-4" />
-            <span>Send test notification</span>
+            <span>Test Padhakoo alert</span>
           </button>
-          <span className="text-xs text-[#5F6B63]">
-            Shows right in your notification bar.
-          </span>
+
+          {data.accountUsername && !pushNotSetUp && pushStatus && pushStatus.subscriptionCount > 0 ? (
+            <button
+              type="button"
+              disabled={serverPushBusy}
+              onClick={() => void handleServerTestPush()}
+              className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#FEF5E4] text-[#8F5500] text-sm font-bold hover:bg-[#fdeccb] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {serverPushBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              <span>Test server push</span>
+            </button>
+          ) : null}
         </div>
 
         {pushNotSetUp ? (
@@ -516,10 +654,46 @@ export function SettingsPage() {
         )}
       </section>
 
-      {/* Install App */}
-      <section className="card-surface p-5 md:p-6 space-y-3">
-        <h2 className="text-lg font-extrabold text-[#1F2A24]">Install app</h2>
-        <PWAInstallButton />
+      {/* Install App & Auto-Updates */}
+      <section className="card-surface p-5 md:p-6 space-y-4">
+        <div className="space-y-2">
+          <h2 className="text-lg font-extrabold text-[#1F2A24]">Install &amp; updates</h2>
+          <PWAInstallButton />
+        </div>
+        <div className="pt-3 border-t border-[#E9EFEA] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-[#5F6B63] space-y-0.5">
+            <p className="font-bold text-[#1F2A24] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#227A52]" />
+              <span>Version {buildInfo.version}</span>
+              <span className="font-normal text-[#5F6B63] tabular-nums">({buildInfo.buildId})</span>
+            </p>
+            <p>Updates download automatically in the background — no reinstall needed.</p>
+          </div>
+          {availableUpdate ? (
+            <button
+              type="button"
+              onClick={() => void installPendingUpdate()}
+              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-[#227A52] text-white text-sm font-bold hover:bg-[#1B6443] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Update now</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={() => void runUpdateCheck(true)}
+              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-[#E6F4EC] text-[#227A52] text-sm font-bold hover:bg-[#d7ecdf] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {checkingUpdate ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              <span>{checkingUpdate ? 'Checking...' : 'Check for updates'}</span>
+            </button>
+          )}
+        </div>
       </section>
 
       {/* Backup & Reset */}

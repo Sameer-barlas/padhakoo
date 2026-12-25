@@ -110,7 +110,7 @@ export function OnboardingPage() {
             Padhakoo
           </h1>
           <p className="mt-1.5 text-sm md:text-[15px] text-[#5F6B63] max-w-xs leading-relaxed">
-            Your calm study timer with Hud Hud daily coaching. Use the same username &amp; password on phone and laptop.
+            Your calm study timer with Padhakoo daily coaching. Use the same username &amp; password on phone and laptop.
           </p>
         </div>
 
@@ -291,7 +291,7 @@ export function OnboardingPage() {
               <form onSubmit={handleGuestSubmit} className="mt-5 space-y-4">
                 <div>
                   <label htmlFor="onboarding-name" className="block text-sm font-bold text-[#1F2A24] mb-1.5">
-                    What should Hud Hud call you?
+                    What should Padhakoo call you?
                   </label>
                   <input
                     id="onboarding-name"

@@ -1,17 +1,17 @@
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, BellRing, Flame, Play, Target } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BellRing, Flame, Play, Sparkles, Target } from 'lucide-react';
 import {
   DEFAULT_REMINDER_SLOTS,
   PLAN_LEVEL_LABELS,
   PLAN_WEEK_RECOMMENDATIONS,
-  REMINDER_SLOT_LABELS,
   TECHNIQUE_MAP,
+  formatReminderSlotLabel,
 } from '@shared/constants';
 import { ProgressRing } from '@/components/ProgressRing';
 import { SproutMark } from '@/components/SproutMark';
 import { useApp } from '@/context/AppContext';
 import { formatMinutesAsHours, getGreetingForHour } from '@/lib/dates';
-import { getCurrentMascotMessage } from '@/lib/reminders';
+import { getCurrentMascotMessage, getNextReminderSlotLabel } from '@/lib/reminders';
 import {
   getBonusMinutes,
   getCountedDayProgressText,
@@ -25,7 +25,7 @@ import { RevisionList } from '@/features/plan/RevisionList';
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { data, today, stats, selectTechnique } = useApp();
+  const { data, today, stats, selectTechnique, showPadhakooAlert, updateSettings, refreshPushSync, showToast } = useApp();
 
   const name = data.profile?.name || 'Student';
   const greeting = getGreetingForHour(new Date().getHours());
@@ -38,8 +38,6 @@ export function HomePage() {
 
   const activeCustomGoals = data.customGoals.filter((g) => !g.deleted);
   const isAtRisk = stats.streak.status === 'at_risk' && stats.streak.streak > 0;
-  const celebrateMascot =
-    stats.todayBonusMinutes > 0 || stats.dailyGoalReached || stats.dailyMinimumMet;
 
   const mascotCopy = getCurrentMascotMessage(name, {
     todayMinutes: stats.todayMinutes,
@@ -57,8 +55,41 @@ export function HomePage() {
   const slotLabelLine = activeSlots
     .slice()
     .sort()
-    .map((s) => REMINDER_SLOT_LABELS[s] || s)
+    .map((s) => formatReminderSlotLabel(s))
     .join(' · ');
+
+  const nextSlotLabel = getNextReminderSlotLabel(activeSlots);
+
+  const notifPermission =
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported';
+
+  const handleEnableAlertsClick = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      showToast('This browser does not support OS notifications.');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      updateSettings({ reminderEnabled: true });
+      refreshPushSync();
+      showToast('Padhakoo alerts enabled! You will get fun streak nudges.');
+    } else {
+      showToast('Please allow notifications in your browser settings.');
+    }
+  };
+
+  const handlePreviewCoachPopup = () => {
+    showPadhakooAlert({
+      title: mascotCopy.title,
+      body: mascotCopy.body,
+      mood: mascotCopy.mood,
+      badgeLabel: mascotCopy.badgeLabel,
+      ctaLabel: mascotCopy.ctaLabel,
+      slot: activeSlots[0],
+    });
+  };
 
   const streakMessage = (() => {
     if (stats.streak.status === 'done_today') return 'Today counts — keep it calm and steady.';
@@ -109,17 +140,39 @@ export function HomePage() {
               </p>
             </div>
 
-            {/* Streak & Plant Stage */}
+            {/* Streak & Fire Stage */}
             <div
               className={`rounded-2xl px-4 py-3.5 flex items-center gap-3.5 max-w-md ${
-                isAtRisk ? 'bg-[#FEF5E4]' : 'bg-[#FAFBF7]'
+                isAtRisk
+                  ? 'bg-[#FFF0E0] border border-[#FB923C]'
+                  : stats.streak.status === 'done_today'
+                    ? 'bg-gradient-to-r from-[#FFF6E5] to-[#FEF2DC] border border-[#F6D79C]'
+                    : 'bg-[#FAFBF7] border border-[#E9EFEA]'
               }`}
             >
               <div
-                className="w-12 h-12 rounded-2xl bg-white flex items-center justify-center text-2xl shrink-0 shadow-xs"
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
+                  stats.streak.status === 'done_today'
+                    ? 'bg-gradient-to-br from-[#FF6B00] to-[#F5A524]'
+                    : isAtRisk
+                      ? 'bg-[#EA580C]'
+                      : stats.streak.streak > 0
+                        ? 'bg-[#FEF5E4]'
+                        : 'bg-white'
+                }`}
                 aria-hidden="true"
               >
-                {stats.plant.emoji}
+                <Flame
+                  className={`w-7 h-7 ${
+                    stats.streak.status === 'done_today'
+                      ? 'text-white fill-white'
+                      : isAtRisk
+                        ? 'text-white fill-white animate-flame-pulse'
+                        : stats.streak.streak > 0
+                          ? 'text-[#F5A524] fill-[#F5A524]'
+                          : 'text-[#9BA89F]'
+                  }`}
+                />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -127,12 +180,12 @@ export function HomePage() {
                     {stats.streak.streak}-day streak
                   </span>
                   <span className="text-xs font-semibold text-[#5F6B63]">
-                    · {stats.plant.label}
+                    · Best {stats.streak.longestStreak}d · {stats.plant.label}
                   </span>
                 </div>
                 <p
                   className={`text-xs mt-0.5 leading-snug flex items-center gap-1.5 ${
-                    isAtRisk ? 'text-[#8F5500] font-bold' : 'text-[#5F6B63]'
+                    isAtRisk ? 'text-[#C2410C] font-bold' : 'text-[#5F6B63]'
                   }`}
                 >
                   {isAtRisk ? <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> : null}
@@ -188,27 +241,96 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Hud Hud Instructor Card */}
+      {/* Duolingo-style Padhakoo Motivational Coach Card */}
       <section
-        className={`card-surface p-5 md:p-6 flex flex-col sm:flex-row sm:items-center gap-4 ${
-          celebrateMascot ? 'bg-[#FEF9EE] border-[#F6DFB0]' : 'bg-[#F4FAF6] border-[#D8EAE0]'
+        className={`card-surface p-5 md:p-6 overflow-hidden relative ${
+          mascotCopy.mood === 'alert'
+            ? 'bg-gradient-to-br from-[#FFF6E5] via-[#FFFDF7] to-[#E6F4EC] border-[#F6D79C]'
+            : mascotCopy.mood === 'cheer'
+              ? 'bg-gradient-to-br from-[#EBF8F1] via-[#F9FCF9] to-[#FFF6E5] border-[#C8E4D3]'
+              : 'bg-gradient-to-br from-[#EFF6F3] via-[#FAFBF7] to-[#FFFFFF] border-[#D8E7DF]'
         }`}
-        aria-label="Hud Hud daily coach"
+        aria-label="Padhakoo daily coach"
       >
-        <div className="shrink-0">
-          <SproutMark size={64} variant={celebrateMascot ? 'cheer' : 'logo'} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-extrabold text-[#1F2A24]">{mascotCopy.title}</p>
-          <p className="mt-1 text-sm text-[#435148] leading-relaxed">{mascotCopy.body}</p>
-          <p className="mt-2 text-xs font-semibold text-[#5F6B63] flex items-center gap-1.5 flex-wrap">
-            <BellRing className="w-3.5 h-3.5 text-[#227A52] shrink-0" />
-            <span>
-              {data.settings.reminderEnabled
-                ? `Check-ins: ${slotLabelLine}`
-                : 'Daily check-ins paused (turn on in Settings)'}
-            </span>
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+          <button
+            type="button"
+            onClick={handlePreviewCoachPopup}
+            aria-label="Open Padhakoo motivational view"
+            className="shrink-0 self-center sm:self-auto group cursor-pointer focus-visible:outline-none"
+          >
+            <div className="relative">
+              <SproutMark
+                size={96}
+                variant={mascotCopy.mood}
+                className="ring-4 ring-white shadow-md group-hover:scale-105 transition-transform animate-padhakoo-float"
+              />
+              {stats.streak.streak > 0 ? (
+                <span className="absolute -bottom-1.5 -right-1.5 inline-flex items-center gap-1 rounded-full bg-[#1F2A24] text-white px-2.5 py-0.5 text-[11px] font-extrabold shadow-sm tabular-nums">
+                  <Flame className="w-3 h-3 text-[#F5A524]" />
+                  {stats.streak.streak}d
+                </span>
+              ) : null}
+            </div>
+          </button>
+
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tracking-wider uppercase ${
+                  mascotCopy.mood === 'alert'
+                    ? 'bg-[#F5A524] text-[#1F2A24]'
+                    : mascotCopy.mood === 'cheer'
+                      ? 'bg-[#227A52] text-white'
+                      : 'bg-[#1F2A24] text-white'
+                }`}
+              >
+                {mascotCopy.mood === 'alert' ? (
+                  <Flame className="w-3 h-3" />
+                ) : (
+                  <Sparkles className="w-3 h-3" />
+                )}
+                <span>{mascotCopy.badgeLabel}</span>
+              </span>
+              {data.settings.reminderEnabled ? (
+                <span className="text-[11px] font-bold text-[#5F6B63]">
+                  Next: {nextSlotLabel}
+                </span>
+              ) : null}
+            </div>
+
+            <p className="text-base md:text-lg font-extrabold text-[#1F2A24] leading-snug">
+              {mascotCopy.title}
+            </p>
+            <p className="text-sm text-[#435148] leading-relaxed">{mascotCopy.body}</p>
+
+            <div className="pt-1 flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handlePreviewCoachPopup}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-white border border-[#DCE6DF] text-[#1F2A24] text-xs font-extrabold hover:bg-[#F3F8F5] transition-colors cursor-pointer shadow-xs"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#227A52]" />
+                <span>Full coach view</span>
+              </button>
+
+              {notifPermission !== 'granted' ? (
+                <button
+                  type="button"
+                  onClick={() => void handleEnableAlertsClick()}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#227A52] text-white text-xs font-extrabold hover:bg-[#1B6443] transition-colors cursor-pointer"
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span>{notifPermission === 'denied' ? 'Alerts blocked' : 'Enable phone alerts'}</span>
+                </button>
+              ) : (
+                <span className="text-xs font-semibold text-[#5F6B63] inline-flex items-center gap-1.5">
+                  <BellRing className="w-3.5 h-3.5 text-[#227A52] shrink-0" />
+                  <span>{data.settings.reminderEnabled ? slotLabelLine : 'Paused in Settings'}</span>
+                </span>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
