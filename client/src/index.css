@@ -71,32 +71,145 @@
     transform: translateY(0px) rotate(0deg);
   }
   50% {
-    transform: translateY(-6px) rotate(-1.2deg);
+    transform: translateY(-7px) rotate(-1.5deg);
   }
 }
 
 @keyframes padhakooPop {
   0% {
     opacity: 0;
-    transform: scale(0.92) translateY(16px);
+    transform: scale(0.86) translateY(22px) rotate(-2deg);
   }
-  70% {
+  55% {
     opacity: 1;
-    transform: scale(1.015) translateY(-2px);
+    transform: scale(1.04) translateY(-4px) rotate(1deg);
+  }
+  80% {
+    transform: scale(0.99) translateY(1px) rotate(-0.5deg);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: scale(1) translateY(0) rotate(0deg);
   }
 }
 
-@keyframes flamePulse {
+/* Cartoon Bird Animation Suite */
+@keyframes birdPeek {
+  0% { transform: translateY(28px) rotate(-12deg) scale(0.85); opacity: 0; }
+  55% { transform: translateY(-8px) rotate(5deg) scale(1.04); opacity: 1; }
+  75% { transform: translateY(3px) rotate(-3deg) scale(0.99); }
+  100% { transform: translateY(0) rotate(0deg) scale(1); }
+}
+
+@keyframes birdPeekIdle {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-6px) rotate(4deg); }
+}
+
+@keyframes birdWiggle {
+  0%, 100% { transform: rotate(0deg) translateX(0); }
+  15% { transform: rotate(-9deg) translateX(-5px) scale(1.03); }
+  30% { transform: rotate(9deg) translateX(5px) scale(1.05); }
+  45% { transform: rotate(-7deg) translateX(-4px); }
+  60% { transform: rotate(7deg) translateX(4px); }
+  75% { transform: rotate(-3deg); }
+}
+
+@keyframes birdShakePanic {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  10% { transform: translate(-5px, -3px) rotate(-4deg); }
+  20% { transform: translate(5px, 1px) rotate(4deg); }
+  30% { transform: translate(-5px, 2px) rotate(-3deg); }
+  40% { transform: translate(5px, -2px) rotate(3deg); }
+  50% { transform: translate(-3px, -1px) rotate(-2deg); }
+  60% { transform: translate(3px, 1px) rotate(2deg); }
+}
+
+@keyframes birdBounceParty {
+  0%, 100% { transform: translateY(0) scale(1, 1) rotate(0deg); }
+  20% { transform: translateY(4px) scale(1.08, 0.92) rotate(-2deg); }
+  45% { transform: translateY(-18px) scale(0.94, 1.08) rotate(3deg); }
+  65% { transform: translateY(-4px) scale(1.03, 0.97) rotate(-2deg); }
+  82% { transform: translateY(-10px) scale(0.98, 1.03) rotate(1deg); }
+}
+
+@keyframes birdFlapWings {
+  0%, 100% { transform: translateY(0) scaleX(1) scaleY(1); }
+  25% { transform: translateY(-11px) scaleX(1.07) scaleY(0.94) rotate(-3deg); }
+  50% { transform: translateY(-2px) scaleX(0.95) scaleY(1.05) rotate(3deg); }
+  75% { transform: translateY(-13px) scaleX(1.08) scaleY(0.93) rotate(-2deg); }
+}
+
+@keyframes birdSwoopIn {
+  0% { transform: translate(-70px, -40px) rotate(-22deg) scale(0.7); opacity: 0; }
+  60% { transform: translate(10px, 4px) rotate(6deg) scale(1.06); opacity: 1; }
+  82% { transform: translate(-4px, -2px) rotate(-2deg) scale(0.99); }
+  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes birdCozySway {
+  0%, 100% { transform: rotate(-2.5deg) translateY(0); }
+  50% { transform: rotate(2.5deg) translateY(-5px); }
+}
+
+@keyframes birdPartySpin {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  18% { transform: translateY(-16px) rotate(-8deg) scale(1.08); }
+  36% { transform: translateY(-4px) rotate(8deg) scale(1.04); }
+  54% { transform: translateY(-18px) rotate(-6deg) scale(1.1); }
+  72% { transform: translateY(-3px) rotate(6deg) scale(1.02); }
+}
+
+/* 3D/4D Flame Physics & Floating Sparks */
+@keyframes flame4DFlicker {
   0%, 100% {
-    transform: scale(1);
+    transform: translateY(0) scale(1, 1) rotate(0deg);
+    filter: brightness(1) saturate(1.05);
+  }
+  25% {
+    transform: translateY(-2px) scale(1.04, 1.08) rotate(-2deg);
+    filter: brightness(1.12) saturate(1.18);
   }
   50% {
-    transform: scale(1.12);
+    transform: translateY(0) scale(0.98, 1.02) rotate(1.5deg);
+    filter: brightness(1.06) saturate(1.12);
   }
+  75% {
+    transform: translateY(-3px) scale(1.05, 1.1) rotate(2deg);
+    filter: brightness(1.18) saturate(1.22);
+  }
+}
+
+@keyframes flameSuperAura {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.24) rotate(180deg);
+    opacity: 0.98;
+  }
+}
+
+@keyframes emberRise {
+  0% {
+    transform: translateY(4px) scale(0.6);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-22px) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes comicFloat {
+  0% { transform: translateY(6px) scale(0.75) rotate(-8deg); opacity: 0; }
+  30% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { transform: translateY(-26px) scale(1.1) rotate(10deg); opacity: 0; }
 }
 
 .animate-gentle-in {
@@ -108,11 +221,69 @@
 }
 
 .animate-padhakoo-pop {
-  animation: padhakooPop 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: padhakooPop 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-bird-peek {
+  animation: birdPeek 650ms cubic-bezier(0.22, 1, 0.36, 1), birdPeekIdle 2.6s ease-in-out 650ms infinite;
+}
+
+.animate-bird-wiggle {
+  animation: birdWiggle 1.3s ease-in-out infinite;
+}
+
+.animate-bird-shake {
+  animation: birdShakePanic 0.75s ease-in-out infinite;
+}
+
+.animate-bird-dramatic {
+  animation: birdWiggle 1.1s ease-in-out infinite;
+}
+
+.animate-bird-bounce {
+  animation: birdBounceParty 1.15s cubic-bezier(0.36, 0, 0.66, -0.56) infinite;
+}
+
+.animate-bird-flap {
+  animation: birdFlapWings 0.9s ease-in-out infinite;
+}
+
+.animate-bird-swoop {
+  animation: birdSwoopIn 680ms cubic-bezier(0.16, 1, 0.3, 1), padhakooFloat 2.8s ease-in-out 680ms infinite;
+}
+
+.animate-bird-cozy {
+  animation: birdCozySway 3.4s ease-in-out infinite;
+}
+
+.animate-bird-party {
+  animation: birdPartySpin 1.4s ease-in-out infinite;
+}
+
+.animate-flame-4d {
+  animation: flame4DFlicker 1.9s ease-in-out infinite;
 }
 
 .animate-flame-pulse {
-  animation: flamePulse 1.6s ease-in-out infinite;
+  animation: flame4DFlicker 1.05s ease-in-out infinite;
+}
+
+.animate-flame-aura {
+  animation: flameSuperAura 5.5s linear infinite;
+}
+
+.animate-ember-rise {
+  animation: emberRise 1.6s ease-out infinite;
+}
+
+.animate-comic-float {
+  animation: comicFloat 2.1s ease-out infinite;
+}
+
+/* 3D Perspective Stage for Mascot Popups */
+.stage-3d {
+  perspective: 900px;
+  transform-style: preserve-3d;
 }
 
 @media (prefers-reduced-motion: reduce) {
