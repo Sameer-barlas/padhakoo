@@ -11,11 +11,14 @@ import {
 import {
   APP_STORAGE_KEY,
   DEFAULT_REMINDER_SLOTS,
+  MASCOT_MOOD_IMAGES,
   PLAN_LEVEL_TARGETS,
   TIMER_STORAGE_KEY,
   createDefaultSettings,
+  formatReminderSlotLabel,
   getDefaultTimezone,
-  getHudHudReminderCopy,
+  getPadhakooReminderCopy,
+  type MascotMood,
 } from '@shared/constants';
 import type {
   AuthUser,
@@ -33,9 +36,19 @@ import type {
   TimerState,
 } from '@shared/types';
 import { apiRequest } from '@/lib/api';
+import {
+  applyAppUpdate,
+  canAutoReloadForBuild,
+  checkForAppUpdate,
+  type AppBuildInfo,
+} from '@/lib/appUpdate';
 import { launchGentleConfetti } from '@/lib/confetti';
 import { formatSecondsAsDuration, getLocalDateKey } from '@/lib/dates';
-import { showLocalTimerNotification } from '@/lib/pwa';
+import {
+  showLocalTimerNotification,
+  syncPushSubscriptionWithServer,
+  type LocalNotificationOptions,
+} from '@/lib/pwa';
 import {
   getActiveReminderSlot,
   hasLocalSlotBeenSent,
@@ -73,6 +86,15 @@ import { createUuid } from '@/lib/uuid';
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'failed';
 
+export interface PadhakooAlertState {
+  title: string;
+  body: string;
+  mood: MascotMood;
+  badgeLabel: string;
+  ctaLabel: string;
+  slot?: string;
+}
+
 interface WakeLockSentinelLike {
   released: boolean;
   release: () => Promise<void>;
@@ -91,6 +113,17 @@ interface AppContextValue {
   toast: string | null;
   clearToast: () => void;
   showToast: (msg: string) => void;
+
+  // Padhakoo motivational & streak popup
+  padhakooAlert: PadhakooAlertState | null;
+  showPadhakooAlert: (alert: PadhakooAlertState) => void;
+  dismissPadhakooAlert: () => void;
+
+  // Live app updates (no reinstall needed)
+  availableUpdate: AppBuildInfo | null;
+  checkingUpdate: boolean;
+  runUpdateCheck: (manual?: boolean) => Promise<void>;
+  installPendingUpdate: () => Promise<void>;
 
   // Profile & Settings
   setProfileName: (name: string) => void;
@@ -127,8 +160,11 @@ interface AppContextValue {
   dismissTimerNotice: () => void;
 
   // Notifications
-  sendHudHudNotification: (title: string, body: string) => Promise<void>;
+  sendPadhakooNotification: (title: string, body: string, options?: LocalNotificationOptions) => Promise<void>;
   sendTestNotification: () => Promise<{ ok: boolean; message: string }>;
+  sendServerTestPush: () => Promise<{ ok: boolean; message: string }>;
+  pushSyncKey: number;
+  refreshPushSync: () => void;
 
   // Backup / Reset
   importBackupData: (incoming: {
@@ -151,7 +187,7 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-const BASE_TITLE = 'Padhakoo — Calm Study Timer & Hud Hud Coach';
+const BASE_TITLE = 'Padhakoo — Calm Study Timer & Daily Coach';
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<LocalAppData>(() => loadLocalAppData());
@@ -165,6 +201,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [toast, setToast] = useState<string | null>(null);
+  const [padhakooAlert, setPadhakooAlert] = useState<PadhakooAlertState | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<AppBuildInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [pushSyncKey, setPushSyncKey] = useState(0);
 
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -174,6 +214,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const syncInFlightRef = useRef(false);
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const autoPushSyncedUserRef = useRef<string | null>(null);
+  const updateCheckInFlightRef = useRef(false);
+
+  const showPadhakooAlert = useCallback((alert: PadhakooAlertState) => {
+    setPadhakooAlert(alert);
+  }, []);
+
+  const dismissPadhakooAlert = useCallback(() => {
+    setPadhakooAlert(null);
+  }, []);
+
+  const refreshPushSync = useCallback(() => {
+    setPushSyncKey((k) => k + 1);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -200,28 +254,185 @@ export function AppProvider({ children }: { children: ReactNode }) {
     saveTimerState(next);
   }, []);
 
-  const sendHudHudNotification = useCallback(async (title: string, body: string) => {
-    await showLocalTimerNotification(title, body);
-  }, []);
+  const sendPadhakooNotification = useCallback(
+    async (title: string, body: string, options: LocalNotificationOptions = {}) => {
+      await showLocalTimerNotification(title, body, options);
+    },
+    []
+  );
 
   const sendTestNotification = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    const current = dataRef.current;
+    const name = current.profile?.name || 'champion';
+    const currentToday = getLocalDateKey();
+    const s = computeStats(current.sessions, current.plan, currentToday);
+    const activeSlots =
+      Array.isArray(current.settings.reminderTimes) && current.settings.reminderTimes.length > 0
+        ? current.settings.reminderTimes
+        : [...DEFAULT_REMINDER_SLOTS];
+    const slotText = activeSlots.slice().sort().map(formatReminderSlotLabel).join(', ');
+    const isAtRisk = s.streak.status === 'at_risk' && s.streak.streak > 0;
+    const mood: MascotMood = isAtRisk ? 'alert' : 'cheer';
+
+    // Always display the Duolingo-style Padhakoo motivational popup immediately
+    setPadhakooAlert({
+      title: isAtRisk
+        ? `🔥 Hey ${name}! Save your ${s.streak.streak}-day streak!`
+        : `Padhakoo says hi, ${name}!`,
+      body: `Reminders are set for ${slotText}. Just 25 minutes a day keeps your streak flame burning and unlocks Bonus XP!`,
+      mood,
+      badgeLabel: isAtRisk ? 'STREAK ALERT' : 'TEST REMINDER',
+      ctaLabel: 'Start 25m focus',
+      slot: activeSlots[0],
+    });
+
     if (typeof window === 'undefined' || !('Notification' in window)) {
-      return { ok: false, message: 'This browser does not support notifications.' };
+      return { ok: true, message: 'Preview opened! (This browser does not support OS notifications.)' };
     }
     let permission = Notification.permission;
     if (permission === 'default') {
       permission = await Notification.requestPermission();
     }
     if (permission !== 'granted') {
-      return { ok: false, message: 'Notifications are blocked in your browser settings.' };
+      return {
+        ok: false,
+        message: 'Preview opened! Allow notifications in your browser settings to also see it in your notification bar.',
+      };
     }
-    const name = dataRef.current.profile?.name || 'champion';
-    await showLocalTimerNotification(
-      'Hud Hud says hi!',
-      `Hey ${name}, reminders are locked in for 12 AM, 6 AM, 9 AM, and 11 AM. One 25-min session a day keeps you flying!`
+
+    const shown = await showLocalTimerNotification(
+      isAtRisk ? `🔥 Save your ${s.streak.streak}-day streak!` : 'Padhakoo says hi!',
+      `Hey ${name}, reminders are set for ${slotText}. One 25-min session keeps your flame glowing!`,
+      {
+        image: MASCOT_MOOD_IMAGES[mood],
+        mood,
+        tag: 'padhakoo-test',
+        ctaLabel: 'Start 25m focus',
+        url: '/timer',
+      }
     );
-    return { ok: true, message: 'Test notification sent!' };
-  }, []);
+
+    if (shown) {
+      refreshPushSync();
+      return { ok: true, message: 'Test notification sent! Check your notification bar.' };
+    }
+    return { ok: true, message: 'Preview opened! Check your OS notification settings if no banner appeared.' };
+  }, [refreshPushSync]);
+
+  const sendServerTestPush = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    const res = await apiRequest<{ ok: boolean; sent: number; failed?: number; pruned?: number }>(
+      '/api/push/test',
+      { method: 'POST', timeoutMs: 30_000 }
+    );
+    if (!res.ok || !res.data) {
+      return { ok: false, message: res.error || 'Could not send server push notification.' };
+    }
+    refreshPushSync();
+    if (res.data.sent > 0) {
+      return {
+        ok: true,
+        message: `Real server push sent to ${res.data.sent} device${res.data.sent === 1 ? '' : 's'}!`,
+      };
+    }
+    return {
+      ok: false,
+      message: 'Server could not deliver push. Tap "Connect push" to re-subscribe this device.',
+    };
+  }, [refreshPushSync]);
+
+  // Automatic zero-reinstall PWA update checker
+  const installPendingUpdate = useCallback(async () => {
+    const targetId = availableUpdate?.buildId;
+    showToast('Updating Padhakoo to the latest version...');
+    await applyAppUpdate(targetId);
+  }, [availableUpdate, showToast]);
+
+  const runUpdateCheck = useCallback(
+    async (manual = false) => {
+      if (updateCheckInFlightRef.current) return;
+      updateCheckInFlightRef.current = true;
+      if (manual) setCheckingUpdate(true);
+
+      try {
+        const res = await checkForAppUpdate();
+        if (!res.hasUpdate || !res.latest) {
+          if (manual) {
+            showToast(res.error || "You're already on the latest version of Padhakoo!");
+          }
+          return;
+        }
+
+        setAvailableUpdate(res.latest);
+        const timerIdle = timerRef.current.phase === 'idle';
+
+        // If the user isn't mid-session, update silently and smoothly without reinstalling!
+        if ((manual || timerIdle) && canAutoReloadForBuild(res.latest.buildId)) {
+          showToast('New update found! Refreshing Padhakoo...');
+          window.setTimeout(() => {
+            void applyAppUpdate(res.latest!.buildId);
+          }, 600);
+          return;
+        }
+
+        if (manual) {
+          showToast('Update ready! Tap "Update now" to refresh.');
+        }
+      } finally {
+        updateCheckInFlightRef.current = false;
+        if (manual) setCheckingUpdate(false);
+      }
+    },
+    [showToast]
+  );
+
+  // Run update checks on startup, every 5 min, when tab returns to foreground, and on reconnect
+  useEffect(() => {
+    if (import.meta.env.DEV) return;
+
+    void runUpdateCheck(false);
+    const intervalId = window.setInterval(() => {
+      void runUpdateCheck(false);
+    }, 5 * 60 * 1000);
+
+    const onVisibility = () => {
+      if (!document.hidden) void runUpdateCheck(false);
+    };
+    const onOnline = () => {
+      void runUpdateCheck(false);
+    };
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; payload?: Partial<PadhakooAlertState> } | null;
+      if (!msg?.type) return;
+      if (msg.type === 'PADHAKOO_SW_ACTIVATED') {
+        void runUpdateCheck(false);
+      } else if (msg.type === 'PADHAKOO_PUSH' || msg.type === 'PADHAKOO_REMINDER_OPEN') {
+        const p = msg.payload || {};
+        setPadhakooAlert({
+          title: p.title || 'Padhakoo checked the clock!',
+          body: p.body || 'One calm 25-minute session keeps your streak flame burning!',
+          mood: (p.mood as MascotMood) || 'alert',
+          badgeLabel: p.badgeLabel || 'PADHAKOO REMINDER',
+          ctaLabel: p.ctaLabel || 'Start 25m focus',
+          slot: p.slot,
+        });
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [runUpdateCheck]);
 
   // Keep today updated if app stays open past midnight
   useEffect(() => {
@@ -237,7 +448,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [data.sessions, data.plan, today]
   );
 
-  // Trigger confetti + motivating Hud Hud notification on 25-min min goal, daily target, and BONUS!
+  // Trigger confetti + motivating Padhakoo notification on streak lit (15m), 25m min, daily goal, and BONUS!
   const maybeCelebrateMilestones = useCallback(
     (sessions: StudySession[], plan: Plan | null) => {
       const currentToday = getLocalDateKey();
@@ -246,15 +457,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
       let changed = false;
       const patch: Partial<LocalAppData> = {};
 
+      // 🔥 Streak extended / lit for today (15+ min)
+      if (nextStats.streak.status === 'done_today' && current.lastStreakCelebratedDate !== currentToday) {
+        patch.lastStreakCelebratedDate = currentToday;
+        changed = true;
+        launchGentleConfetti();
+        const streakCount = nextStats.streak.streak;
+        const streakTitle = `🔥 ${streakCount}-day streak lit!`;
+        const streakBody = `Amazing consistency, ${current.profile?.name || 'champion'}! Today's flame is burning bright. Keep going for bonus XP!`;
+        showToast(streakTitle);
+        setPadhakooAlert({
+          title: streakTitle,
+          body: streakBody,
+          mood: 'cheer',
+          badgeLabel: 'STREAK EXTENDED',
+          ctaLabel: 'Go for bonus XP',
+        });
+        if (current.settings.reminderEnabled) {
+          void showLocalTimerNotification(streakTitle, streakBody, {
+            image: MASCOT_MOOD_IMAGES.cheer,
+            mood: 'cheer',
+            tag: 'padhakoo-streak',
+            ctaLabel: 'Keep studying',
+            url: '/timer',
+          });
+        }
+      }
+
       if (nextStats.dailyMinimumMet && current.lastMinGoalCelebratedDate !== currentToday) {
         patch.lastMinGoalCelebratedDate = currentToday;
         changed = true;
         if (!nextStats.dailyGoalReached) {
-          showToast('25-min daily minimum complete! Hud Hud is proud of you.');
+          showToast('25-min daily minimum complete! Padhakoo is proud of you.');
           if (current.settings.reminderEnabled) {
             void showLocalTimerNotification(
               '25-min daily goal complete!',
-              `Awesome work, ${current.profile?.name || 'champion'}! Keep going if you want bonus minutes today.`
+              `Awesome work, ${current.profile?.name || 'champion'}! Keep going if you want bonus minutes today.`,
+              { image: MASCOT_MOOD_IMAGES.cheer, mood: 'cheer', tag: 'padhakoo-milestone' }
             );
           }
         }
@@ -268,7 +507,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (current.settings.reminderEnabled) {
           void showLocalTimerNotification(
             "Goal reached! Bonus mode unlocked",
-            `Way to go, ${current.profile?.name || 'champion'}! Every extra minute now earns double XP.`
+            `Way to go, ${current.profile?.name || 'champion'}! Every extra minute now earns double XP.`,
+            { image: MASCOT_MOOD_IMAGES.cheer, mood: 'cheer', tag: 'padhakoo-goal' }
           );
         }
       }
@@ -281,7 +521,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (current.settings.reminderEnabled) {
           void showLocalTimerNotification(
             `Bonus unlocked: +${nextStats.todayBonusMinutes} min!`,
-            `You soared past your target today, ${current.profile?.name || 'champion'}!`
+            `You soared past your target today, ${current.profile?.name || 'champion'}!`,
+            { image: MASCOT_MOOD_IMAGES.cheer, mood: 'cheer', tag: 'padhakoo-bonus' }
           );
         }
       }
@@ -298,42 +539,110 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [persistData, showToast]
   );
 
-  // Foreground / open-tab 4x daily Hud Hud reminder checker (12 AM, 6 AM, 9 AM, 11 AM)
+  // Foreground / open-tab 4x daily Padhakoo reminder checker + daily Streak-At-Risk alert
   useEffect(() => {
     const checkReminders = () => {
       const current = dataRef.current;
       if (!current.profile || !current.settings.reminderEnabled) return;
-      if (typeof window === 'undefined' || !('Notification' in window)) return;
-      if (Notification.permission !== 'granted') return;
 
       const now = new Date();
       const dateStr = getLocalDateKey(now);
+      const s = computeStats(current.sessions, current.plan, dateStr);
+      const isAtRisk = s.streak.status === 'at_risk' && s.streak.streak > 0;
+
+      // Once-per-day urgent Padhakoo Streak Alert when user's flame is at risk
+      if (isAtRisk && current.lastStreakRiskAlertDate !== dateStr && timerRef.current.phase === 'idle') {
+        const rem = Math.max(1, 15 - s.todayMinutes);
+        const riskTitle = `🔥 Save your ${s.streak.streak}-day streak!`;
+        const riskBody = `${current.profile.name}, your streak flame is flickering! Just ${rem} focused min today keeps your ${s.streak.streak}-day streak alive.`;
+        persistData({
+          ...current,
+          lastStreakRiskAlertDate: dateStr,
+        });
+        setPadhakooAlert({
+          title: riskTitle,
+          body: riskBody,
+          mood: 'alert',
+          badgeLabel: 'STREAK AT RISK',
+          ctaLabel: `Save my ${s.streak.streak}-day streak`,
+        });
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          void showLocalTimerNotification(riskTitle, riskBody, {
+            image: MASCOT_MOOD_IMAGES.alert,
+            mood: 'alert',
+            tag: 'padhakoo-streak-risk',
+            requireInteraction: true,
+            ctaLabel: 'Save streak',
+            url: '/timer',
+          });
+        }
+        return;
+      }
+
       const slots =
         Array.isArray(current.settings.reminderTimes) && current.settings.reminderTimes.length > 0
           ? current.settings.reminderTimes
           : [...DEFAULT_REMINDER_SLOTS];
 
-      const activeSlot = getActiveReminderSlot(slots, now, 90);
+      const activeSlot = getActiveReminderSlot(slots, now, 120);
       if (!activeSlot) return;
       if (hasLocalSlotBeenSent(dateStr, activeSlot)) return;
-
-      const s = computeStats(current.sessions, current.plan, dateStr);
       if (s.dailyMinimumMet) return;
 
       markLocalSlotSent(dateStr, activeSlot);
-      const copy = getHudHudReminderCopy(activeSlot, current.profile.name, {
-        isAtRisk: s.streak.status === 'at_risk' && s.streak.streak > 0,
+      const copy = getPadhakooReminderCopy(activeSlot, current.profile.name, {
+        isAtRisk,
         streak: s.streak.streak,
         remainingMinutes: Math.max(1, 25 - s.todayMinutes),
       });
-      void showLocalTimerNotification(copy.title, copy.body);
+
+      // Pop open the expressive Duolingo-style Padhakoo reminder view (avoid interrupting active timer)
+      if (timerRef.current.phase === 'idle') {
+        setPadhakooAlert({
+          title: copy.title,
+          body: copy.body,
+          mood: copy.mood,
+          badgeLabel: copy.badgeLabel,
+          ctaLabel: copy.ctaLabel,
+          slot: activeSlot,
+        });
+      }
+
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        void showLocalTimerNotification(copy.title, copy.body, {
+          image: MASCOT_MOOD_IMAGES[copy.mood],
+          mood: copy.mood,
+          tag: `padhakoo-reminder-${activeSlot}`,
+          requireInteraction: copy.mood === 'alert',
+          ctaLabel: copy.ctaLabel,
+          url: '/timer',
+        });
+      }
       showToast(copy.shortLine);
     };
 
     checkReminders();
     const id = window.setInterval(checkReminders, 30_000);
     return () => window.clearInterval(id);
-  }, [showToast]);
+  }, [persistData, showToast]);
+
+  // Auto-subscribe this device to Web Push when signed in + permission granted + reminders on
+  useEffect(() => {
+    if (!data.accountUsername || !data.settings.reminderEnabled) return;
+    if (!health?.pushConfigured) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    if (autoPushSyncedUserRef.current === data.accountUsername) return;
+
+    autoPushSyncedUserRef.current = data.accountUsername;
+    void syncPushSubscriptionWithServer().then((res) => {
+      if (res.ok) {
+        refreshPushSync();
+      } else {
+        autoPushSyncedUserRef.current = null;
+      }
+    });
+  }, [data.accountUsername, data.settings.reminderEnabled, health?.pushConfigured, refreshPushSync]);
 
   // Health check (non-blocking)
   const refreshHealth = useCallback(async () => {
@@ -487,7 +796,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ? 'Flowtime auto-stopped at 4 hours'
             : 'Focus session complete!';
           const body = mins > 0
-            ? `Hud Hud saved ${mins} min of focus. Enjoy a calm break!`
+            ? `Padhakoo saved ${mins} min of focus. Enjoy a calm break!`
             : 'Time for a gentle break.';
           if (document.hidden) {
             void showLocalTimerNotification(title, body);
@@ -706,11 +1015,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       persistData({ ...dataRef.current, plan });
       scheduleSync(1000);
 
-      // Motivating Hud Hud notification whenever a goal plan is locked in
+      // Motivating Padhakoo notification whenever a goal plan is locked in
       if (dataRef.current.settings.reminderEnabled) {
         void showLocalTimerNotification(
           `${clampedDays}-day goal locked in!`,
-          `Hud Hud is cheering for you! Today's target is ${clamped[0]} min — go beyond it for Bonus XP.`
+          `Padhakoo is cheering for you! Today's target is ${clamped[0]} min — go beyond it for Bonus XP.`,
+          { image: MASCOT_MOOD_IMAGES.cheer, mood: 'cheer', tag: 'padhakoo-plan' }
         );
       }
     },
@@ -768,7 +1078,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (dataRef.current.settings.reminderEnabled) {
         void showLocalTimerNotification(
           `New goal set: ${clean}`,
-          `${mins} min/day for ${days} days. Study extra to unlock bonus minutes!`
+          `${mins} min/day for ${days} days. Study extra to unlock bonus minutes!`,
+          { image: MASCOT_MOOD_IMAGES.cheer, mood: 'cheer', tag: 'padhakoo-goal-add' }
         );
       }
     },
@@ -978,6 +1289,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     await apiRequest('/api/auth/logout', { method: 'POST', timeoutMs: 15_000 });
+    autoPushSyncedUserRef.current = null;
     clearLocalAppData();
     const empty = createEmptyAppData();
     empty.settings = createDefaultSettings();
@@ -1021,6 +1333,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toast,
     clearToast,
     showToast,
+    padhakooAlert,
+    showPadhakooAlert,
+    dismissPadhakooAlert,
+    availableUpdate,
+    checkingUpdate,
+    runUpdateCheck,
+    installPendingUpdate,
     setProfileName,
     updateCustomDurations,
     updateSettings,
@@ -1041,8 +1360,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     stopActiveTimer,
     skipActiveBreak,
     dismissTimerNotice,
-    sendHudHudNotification,
+    sendPadhakooNotification,
     sendTestNotification,
+    sendServerTestPush,
+    pushSyncKey,
+    refreshPushSync,
     importBackupData,
     resetAllData,
     triggerSync,
