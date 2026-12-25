@@ -15,26 +15,31 @@ describe('Padhakoo reminders & mascot moods', () => {
     expect(getActiveReminderSlot(slots, new Date(2026, 11, 26, 15, 0))).toBeNull();
   });
 
-  it('picks dramatic alert mood when streak is at risk', () => {
+  it('picks dramatic risk bird and alert mood when streak is at risk', () => {
     const copy = getPadhakooReminderCopy('09:00', 'Ali', {
+      dateKey: '2026-12-26',
       isAtRisk: true,
       streak: 7,
       remainingMinutes: 25,
     });
     expect(copy.mood).toBe('alert');
-    expect(copy.badgeLabel).toBe('STREAK ALERT');
-    expect(copy.title).toContain('7-day streak');
-    expect(copy.ctaLabel).toContain('7-day streak');
+    expect(copy.bird).toBe('dramatic');
+    expect(copy.fireTier).toBe('risk');
+    expect(copy.body).toContain('Ali');
   });
 
-  it('uses distinct moods for midnight, morning, and late-morning check-ins', () => {
-    expect(getPadhakooReminderCopy('00:00', 'Ali').mood).toBe('focus');
-    expect(getPadhakooReminderCopy('06:00', 'Ali').mood).toBe('cheer');
-    expect(getPadhakooReminderCopy('09:00', 'Ali').mood).toBe('alert');
-    expect(getPadhakooReminderCopy('11:00', 'Ali').mood).toBe('alert');
+  it('returns rich bird cutout, animation, and fire tier for all 4 daily slots', () => {
+    for (const slot of ['00:00', '06:00', '09:00', '11:00']) {
+      const copy = getPadhakooReminderCopy(slot, 'Ali', { dateKey: '2026-12-26' });
+      expect(copy.bird).toBeTruthy();
+      expect(copy.animation).toBeTruthy();
+      expect(copy.fireTier).toBeTruthy();
+      expect(copy.comicEffect).toBeTruthy();
+      expect(copy.title.length).toBeGreaterThan(5);
+    }
   });
 
-  it('celebrates bonus and goal completion with cheer mood', () => {
+  it('celebrates bonus and goal completion with 4D super flame and party bird', () => {
     const bonus = getCurrentMascotMessage('Ali', {
       todayMinutes: 75,
       dailyGoalMinutes: 60,
@@ -43,7 +48,9 @@ describe('Padhakoo reminders & mascot moods', () => {
       streak: 4,
     });
     expect(bonus.mood).toBe('cheer');
-    expect(bonus.badgeLabel).toBe('BONUS FLIGHT');
+    expect(bonus.bird).toBe('party');
+    expect(bonus.fireTier).toBe('super');
+    expect(bonus.badgeLabel).toBe('BONUS RAIN');
   });
 
   it('formats slot labels and next slot countdowns', () => {

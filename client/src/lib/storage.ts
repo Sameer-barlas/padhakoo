@@ -61,6 +61,7 @@ export const settingsSchema = z.object({
     .max(8)
     .optional()
     .default([...DEFAULT_REMINDER_SLOTS]),
+  widgetEnabled: z.boolean().optional().default(true),
   updatedAt: z.number().finite(),
 });
 
