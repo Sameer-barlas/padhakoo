@@ -66,8 +66,53 @@
   }
 }
 
+@keyframes padhakooFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(-1.2deg);
+  }
+}
+
+@keyframes padhakooPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(16px);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.015) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes flamePulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
 .animate-gentle-in {
   animation: gentleFadeIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-padhakoo-float {
+  animation: padhakooFloat 3.2s ease-in-out infinite;
+}
+
+.animate-padhakoo-pop {
+  animation: padhakooPop 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-flame-pulse {
+  animation: flamePulse 1.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
