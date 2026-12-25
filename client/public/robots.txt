@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://padhakoo.vercel.app/sitemap.xml
