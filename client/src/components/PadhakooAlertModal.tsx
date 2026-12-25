@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { BellRing, Play, Shuffle, Sparkles, Trophy, X } from 'lucide-react';
+import { Play, Sparkles, Trophy, X } from 'lucide-react';
 import { DEFAULT_REMINDER_SLOTS, formatReminderSlotLabel, type MascotMood } from '@shared/constants';
 import {
   resolveFireTier,
@@ -23,7 +23,6 @@ export interface PadhakooAlertPayload {
   animation?: BirdAnimationStyle;
   fireTier?: FireTier;
   comicEffect?: ComicEffect;
-  onNextVariant?: () => void;
 }
 
 function defaultBirdForMood(mood: MascotMood): {
@@ -121,9 +120,7 @@ export function PadhakooAlertModal({
           >
             {isSuper || isCheer ? (
               <Sparkles className="w-3.5 h-3.5" />
-            ) : (
-              <BellRing className="w-3.5 h-3.5" />
-            )}
+            ) : null}
             <span>{alert.badgeLabel}</span>
           </span>
 
@@ -219,25 +216,13 @@ export function PadhakooAlertModal({
               <span>{alert.ctaLabel || 'Start 25m focus'}</span>
             </button>
 
-            <div className="flex items-center justify-center gap-2">
-              {alert.onNextVariant ? (
-                <button
-                  type="button"
-                  onClick={alert.onNextVariant}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#F3F6F3] text-xs font-bold text-[#1F2A24] hover:bg-[#E6ECE7] transition-colors cursor-pointer"
-                >
-                  <Shuffle className="w-3.5 h-3.5" />
-                  <span>Next message</span>
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[38px] px-3.5 rounded-xl text-xs font-bold text-[#5F6B63] hover:text-[#1F2A24] hover:bg-[#F3F6F3] transition-colors cursor-pointer"
-              >
-                Maybe later
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full min-h-[38px] px-3.5 rounded-xl text-xs font-bold text-[#5F6B63] hover:text-[#1F2A24] hover:bg-[#F3F6F3] transition-colors cursor-pointer"
+            >
+              Maybe later
+            </button>
           </div>
         </div>
       </div>

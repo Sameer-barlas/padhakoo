@@ -131,15 +131,15 @@ export function NotificationPermissionPrompt() {
           <ul className="text-left text-xs font-semibold text-[#3C4A42] space-y-2 bg-[#FAFBF7] border border-[#E6ECE7] rounded-2xl p-3.5">
             <li className="flex items-center gap-2">
               <Check className="w-4 h-4 text-[#227A52] shrink-0" />
-              <span>4 smart daily check-ins (12 AM, 6 AM, 9 AM, 11 AM)</span>
+              <span>Smart daily check-ins at the times you choose</span>
             </li>
             <li className="flex items-center gap-2">
               <Check className="w-4 h-4 text-[#227A52] shrink-0" />
-              <span>30+ witty animated Padhakoo bird alerts</span>
+              <span>Fresh, motivating streak nudges every day</span>
             </li>
             <li className="flex items-center gap-2">
               <Check className="w-4 h-4 text-[#227A52] shrink-0" />
-              <span>Auto-silences once your 25-min goal is done</span>
+              <span>Automatically quiet once your daily goal is done</span>
             </li>
           </ul>
 

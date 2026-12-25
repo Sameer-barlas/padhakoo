@@ -39,10 +39,10 @@ export function StreakBadge({ compact = false }: { compact?: boolean }) {
   const handleClick = () => {
     if (tier === 'super') {
       showPadhakooAlert({
-        title: `4D SUPER FLAME! ${streak}-day legend!`,
-        body: `Insane focus, ${name}! Your flame evolved into cosmic plasma! Best streak: ${longestStreak} day${longestStreak === 1 ? '' : 's'}. Keep going for even more Bonus XP!`,
+        title: `Super Flame! ${streak}-day legend!`,
+        body: `Unstoppable focus, ${name}! Your streak flame is blazing at full power. Best streak: ${longestStreak} day${longestStreak === 1 ? '' : 's'}. Keep going for Bonus XP!`,
         mood: 'cheer',
-        badgeLabel: '4D SUPER FLAME',
+        badgeLabel: 'SUPER FLAME',
         ctaLabel: 'Keep flying!',
         bird: 'party',
         animation: 'party',
@@ -52,7 +52,7 @@ export function StreakBadge({ compact = false }: { compact?: boolean }) {
     } else if (isDone) {
       showPadhakooAlert({
         title: `${streak}-day streak lit today!`,
-        body: `Awesome work, ${name}! Today's flame is blazing bright. Best streak so far: ${longestStreak} day${longestStreak === 1 ? '' : 's'}. Hit 7 days or Bonus mode to unlock the 4D Super Flame!`,
+        body: `Awesome work, ${name}! Today's flame is blazing bright. Best streak so far: ${longestStreak} day${longestStreak === 1 ? '' : 's'}. Reach 7 days to ignite your Super Flame!`,
         mood: 'cheer',
         badgeLabel: 'FLAME LIT TODAY',
         ctaLabel: 'Earn bonus XP',
@@ -87,8 +87,8 @@ export function StreakBadge({ compact = false }: { compact?: boolean }) {
       });
     } else {
       showPadhakooAlert({
-        title: 'Ignite your first 3D streak flame!',
-        body: `Hey ${name}, just 15 focused minutes today lights up Day 1 of your streak. Reach 7 days to unlock the mythic 4D Super Flame!`,
+        title: 'Ignite your first streak flame!',
+        body: `Hey ${name}, just 15 focused minutes today lights up Day 1 of your streak. Reach 7 days to ignite your Super Flame!`,
         mood: 'logo',
         badgeLabel: 'START STREAK',
         ctaLabel: 'Start 25m focus',
