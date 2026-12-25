@@ -1,7 +1,9 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { BookOpen, CalendarDays, Home, RefreshCw, Settings, Timer, X } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
+import { NotificationPermissionPrompt } from './NotificationPermissionPrompt';
 import { PadhakooAlertModal } from './PadhakooAlertModal';
+import { PadhakooFloatingWidget } from './PadhakooFloatingWidget';
 import { SproutMark } from './SproutMark';
 import { StreakBadge } from './StreakBadge';
 
@@ -197,6 +199,12 @@ export function Layout() {
           </button>
         </div>
       ) : null}
+
+      {/* Floating transparent Padhakoo bird mini-widget */}
+      <PadhakooFloatingWidget />
+
+      {/* Auto notification permission onboarding prompt */}
+      <NotificationPermissionPrompt />
 
       {/* Duolingo-style Padhakoo Motivational & Streak Popup */}
       <PadhakooAlertModal alert={padhakooAlert} onClose={dismissPadhakooAlert} />
