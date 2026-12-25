@@ -168,7 +168,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
 
             {authNotSetUp ? (
               <div className="mt-4 rounded-xl bg-[#FEF5E4] p-3.5 text-sm text-[#6E490A] leading-relaxed">
-                Accounts need <strong>MONGODB_URI</strong> set on the server (no other secret keys required). You can keep using Padhakoo freely on this device in guest mode.
+                Cloud accounts are temporarily unavailable. You can keep using Padhakoo freely on this device as a guest.
               </div>
             ) : null}
 
@@ -276,7 +276,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
               {busy ? (
                 <p className="text-xs text-[#5F6B63] flex items-center gap-2">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Connecting to server... free hosting may take a minute to wake.</span>
+                  <span>Connecting... this may take a few seconds.</span>
                 </p>
               ) : null}
 
@@ -286,7 +286,7 @@ export function AuthModal({ open, initialMode = 'login', onClose, onSuccess }: A
                 className="w-full min-h-[46px] rounded-xl bg-[#227A52] text-white font-bold text-sm hover:bg-[#1B6443] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
                 {busy
-                  ? 'Connecting to server...'
+                  ? 'Connecting...'
                   : mode === 'login'
                     ? 'Sign in'
                     : mode === 'signup'
