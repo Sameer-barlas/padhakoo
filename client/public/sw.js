@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'padhakoo-v2';
+const CACHE_VERSION = '__PADHAKOO_CACHE_VERSION__';
 const STATIC_SHELL = [
   '/',
   '/index.html',
@@ -9,13 +9,21 @@ const STATIC_SHELL = [
   '/apple-touch-icon.png',
   '/assets/padhakoo-logo.jpg',
   '/assets/padhakoo-cheer.jpg',
+  '/assets/padhakoo-alert.jpg',
+  '/assets/padhakoo-focus.jpg',
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_VERSION)
-      .then((cache) => cache.addAll(STATIC_SHELL))
+      .then((cache) =>
+        Promise.allSettled(
+          STATIC_SHELL.map((asset) =>
+            cache.add(new Request(asset, { cache: 'reload' })).catch(() => undefined)
+          )
+        )
+      )
       .then(() => self.skipWaiting())
       .catch(() => self.skipWaiting())
   );
@@ -33,13 +41,30 @@ self.addEventListener('activate', (event) => {
         )
       )
       .then(() => self.clients.claim())
+      .then(() =>
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+          for (const client of clients) {
+            client.postMessage({ type: 'PADHAKOO_SW_ACTIVATED', cacheVersion: CACHE_VERSION });
+          }
+        })
+      )
   );
 });
 
-function isHashedAsset(url) {
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+function isViteHashedBundle(url) {
+  return /^\/assets\/.+-[A-Za-z0-9_-]{6,}\.(?:js|css)$/.test(url.pathname);
+}
+
+function isStaticAsset(url) {
   return (
     url.pathname.startsWith('/assets/') ||
-    /\.(?:js|css|woff2?|png|jpe?g|svg|ico)$/.test(url.pathname)
+    /\.(?:js|css|woff2?|png|jpe?g|svg|ico|webp)$/.test(url.pathname)
   );
 }
 
@@ -50,13 +75,23 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache /api requests
-  if (url.pathname.startsWith('/api/')) return;
+  // Never cache /api, sw.js, or version.json so updates and data are always fresh
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/sw.js' ||
+    url.pathname === '/version.json'
+  ) {
+    return;
+  }
 
-  // Network-first for HTML pages / navigations
-  if (request.mode === 'navigate' || request.headers.get('accept')?.includes('text/html')) {
+  // Network-first (no-store) for HTML pages, navigations, and manifest
+  if (
+    request.mode === 'navigate' ||
+    request.headers.get('accept')?.includes('text/html') ||
+    url.pathname === '/manifest.webmanifest'
+  ) {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request.url, { cache: 'no-store' }))
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
@@ -71,8 +106,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for hashed/static assets
-  if (isHashedAsset(url)) {
+  // Cache-first ONLY for immutable Vite-hashed JS/CSS bundles
+  if (isViteHashedBundle(url)) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
@@ -85,15 +120,41 @@ self.addEventListener('fetch', (event) => {
         });
       })
     );
+    return;
+  }
+
+  // Stale-while-revalidate for mascot images, icons, fonts, and other unhashed assets
+  if (isStaticAsset(url)) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        const networkFetch = fetch(request)
+          .then((response) => {
+            if (response && response.ok) {
+              const copy = response.clone();
+              caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          })
+          .catch(() => cached);
+
+        return cached || networkFetch;
+      })
+    );
   }
 });
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'Padhakoo — Hud Hud Reminder',
-    body: 'Ready for a calm 25-minute focus session? Your streak is waiting!',
+    title: 'Padhakoo checked the clock!',
+    body: 'Ready for a calm 25-minute focus session? Your streak flame is waiting!',
     url: '/timer',
     slot: 'daily',
+    mood: 'alert',
+    badgeLabel: 'PADHAKOO REMINDER',
+    ctaLabel: 'Start 25m focus',
+    image: '/assets/padhakoo-alert.jpg',
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-192x192.png',
   };
 
   try {
@@ -105,6 +166,12 @@ self.addEventListener('push', (event) => {
           body: typeof parsed.body === 'string' ? parsed.body : payload.body,
           url: typeof parsed.url === 'string' ? parsed.url : payload.url,
           slot: typeof parsed.slot === 'string' ? parsed.slot : payload.slot,
+          mood: typeof parsed.mood === 'string' ? parsed.mood : payload.mood,
+          badgeLabel: typeof parsed.badgeLabel === 'string' ? parsed.badgeLabel : payload.badgeLabel,
+          ctaLabel: typeof parsed.ctaLabel === 'string' ? parsed.ctaLabel : payload.ctaLabel,
+          image: typeof parsed.image === 'string' ? parsed.image : payload.image,
+          icon: typeof parsed.icon === 'string' ? parsed.icon : payload.icon,
+          badge: typeof parsed.badge === 'string' ? parsed.badge : payload.badge,
         };
       }
     }
@@ -114,30 +181,67 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
+  const notifyOptions = {
+    body: payload.body,
+    icon: payload.icon,
+    badge: payload.badge,
+    image: payload.image,
+    vibrate: [140, 70, 140, 70, 200],
+    data: {
+      url: payload.url,
+      mood: payload.mood,
+      title: payload.title,
       body: payload.body,
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-      vibrate: [120, 60, 120],
-      data: { url: payload.url },
-      tag: `padhakoo-reminder-${payload.slot || 'daily'}`,
-      renotify: true,
-    })
+      badgeLabel: payload.badgeLabel,
+      ctaLabel: payload.ctaLabel,
+      slot: payload.slot,
+    },
+    tag: `padhakoo-reminder-${payload.slot || 'daily'}`,
+    renotify: true,
+    requireInteraction: payload.mood === 'alert',
+    actions: [
+      { action: 'start', title: payload.ctaLabel || 'Start 25m' },
+      { action: 'dismiss', title: 'Later' },
+    ],
+  };
+
+  event.waitUntil(
+    Promise.allSettled([
+      self.registration.showNotification(payload.title, notifyOptions).catch(() => {
+        // Fallback for browsers that reject `actions` or `image` on showNotification
+        return self.registration.showNotification(payload.title, {
+          body: payload.body,
+          icon: payload.icon,
+          badge: payload.badge,
+          data: notifyOptions.data,
+          tag: notifyOptions.tag,
+          renotify: true,
+        });
+      }),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        for (const client of clients) {
+          client.postMessage({ type: 'PADHAKOO_PUSH', payload });
+        }
+      }),
+    ])
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  if (event.action === 'dismiss') return;
+
+  const data = event.notification.data || {};
+  const targetUrl = event.action === 'start' ? '/timer' : data.url || '/timer';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if ('focus' in client && client.url.includes(self.location.origin)) {
           return client.focus().then(() => {
-            if ('navigate' in client) {
-              return client.navigate(targetUrl);
+            client.postMessage({ type: 'PADHAKOO_REMINDER_OPEN', payload: data });
+            if ('navigate' in client && targetUrl) {
+              return client.navigate(targetUrl).catch(() => undefined);
             }
             return undefined;
           });

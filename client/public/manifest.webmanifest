@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Padhakoo",
   "short_name": "Padhakoo",
-  "description": "Your calm study timer with Hud Hud bird reminders, custom goals, bonus XP, and cross-device sync.",
+  "description": "Your calm study timer with Padhakoo bird reminders, streak flame tracking, custom goals, bonus XP, and cross-device sync.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
