@@ -105,7 +105,6 @@ export interface PadhakooAlertState {
   animation?: BirdAnimationStyle;
   fireTier?: FireTier;
   comicEffect?: ComicEffect;
-  onNextVariant?: () => void;
 }
 
 interface WakeLockSentinelLike {
@@ -294,30 +293,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       variantOffset: randomOffset,
     });
 
-    const openVariant = (offset: number) => {
-      const next = pickNotificationForSlot(activeSlots[offset % activeSlots.length] || '09:00', name, {
-        dateKey: currentToday,
-        isAtRisk,
-        streak: s.streak.streak,
-        remainingMinutes: Math.max(1, 25 - s.todayMinutes),
-        variantOffset: offset,
-      });
-      setPadhakooAlert({
-        title: next.title,
-        body: next.body,
-        mood: next.mood,
-        badgeLabel: next.badgeLabel,
-        ctaLabel: next.ctaLabel,
-        slot: activeSlots[offset % activeSlots.length],
-        bird: next.bird,
-        animation: next.animation,
-        fireTier: next.fireTier,
-        comicEffect: next.comicEffect,
-        onNextVariant: () => openVariant(offset + 1),
-      });
-    };
-
-    // Always display the 3D animated Padhakoo bird popup immediately
+    // Show a fresh surprise Padhakoo reminder popup immediately
     setPadhakooAlert({
       title: picked.title,
       body: picked.body,
@@ -329,7 +305,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       animation: picked.animation,
       fireTier: picked.fireTier,
       comicEffect: picked.comicEffect,
-      onNextVariant: () => openVariant(randomOffset + 1),
     });
 
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -374,12 +349,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (res.data.sent > 0) {
       return {
         ok: true,
-        message: `Real server push sent to ${res.data.sent} device${res.data.sent === 1 ? '' : 's'}!`,
+        message: 'Test alert sent to your device!',
       };
     }
     return {
       ok: false,
-      message: 'Server could not deliver push. Tap "Connect push" to re-subscribe this device.',
+      message: 'Could not deliver alert right now. Please try enabling notifications again.',
     };
   }, [refreshPushSync]);
 
