@@ -20,6 +20,14 @@ import {
   getPadhakooReminderCopy,
   type MascotMood,
 } from '@shared/constants';
+import {
+  pickCelebrationNotification,
+  pickNotificationForSlot,
+  type BirdAnimationStyle,
+  type BirdCutoutId,
+  type ComicEffect,
+  type FireTier,
+} from '@shared/notifications';
 import type {
   AuthUser,
   CustomDurationSettings,
@@ -93,6 +101,11 @@ export interface PadhakooAlertState {
   badgeLabel: string;
   ctaLabel: string;
   slot?: string;
+  bird?: BirdCutoutId;
+  animation?: BirdAnimationStyle;
+  fireTier?: FireTier;
+  comicEffect?: ComicEffect;
+  onNextVariant?: () => void;
 }
 
 interface WakeLockSentinelLike {
@@ -270,20 +283,53 @@ export function AppProvider({ children }: { children: ReactNode }) {
       Array.isArray(current.settings.reminderTimes) && current.settings.reminderTimes.length > 0
         ? current.settings.reminderTimes
         : [...DEFAULT_REMINDER_SLOTS];
-    const slotText = activeSlots.slice().sort().map(formatReminderSlotLabel).join(', ');
     const isAtRisk = s.streak.status === 'at_risk' && s.streak.streak > 0;
-    const mood: MascotMood = isAtRisk ? 'alert' : 'cheer';
+    const randomOffset = Math.floor(Math.random() * 10);
+    const slot = activeSlots[randomOffset % activeSlots.length] || '09:00';
+    const picked = pickNotificationForSlot(slot, name, {
+      dateKey: currentToday,
+      isAtRisk,
+      streak: s.streak.streak,
+      remainingMinutes: Math.max(1, 25 - s.todayMinutes),
+      variantOffset: randomOffset,
+    });
 
-    // Always display the Duolingo-style Padhakoo motivational popup immediately
+    const openVariant = (offset: number) => {
+      const next = pickNotificationForSlot(activeSlots[offset % activeSlots.length] || '09:00', name, {
+        dateKey: currentToday,
+        isAtRisk,
+        streak: s.streak.streak,
+        remainingMinutes: Math.max(1, 25 - s.todayMinutes),
+        variantOffset: offset,
+      });
+      setPadhakooAlert({
+        title: next.title,
+        body: next.body,
+        mood: next.mood,
+        badgeLabel: next.badgeLabel,
+        ctaLabel: next.ctaLabel,
+        slot: activeSlots[offset % activeSlots.length],
+        bird: next.bird,
+        animation: next.animation,
+        fireTier: next.fireTier,
+        comicEffect: next.comicEffect,
+        onNextVariant: () => openVariant(offset + 1),
+      });
+    };
+
+    // Always display the 3D animated Padhakoo bird popup immediately
     setPadhakooAlert({
-      title: isAtRisk
-        ? `🔥 Hey ${name}! Save your ${s.streak.streak}-day streak!`
-        : `Padhakoo says hi, ${name}!`,
-      body: `Reminders are set for ${slotText}. Just 25 minutes a day keeps your streak flame burning and unlocks Bonus XP!`,
-      mood,
-      badgeLabel: isAtRisk ? 'STREAK ALERT' : 'TEST REMINDER',
-      ctaLabel: 'Start 25m focus',
-      slot: activeSlots[0],
+      title: picked.title,
+      body: picked.body,
+      mood: picked.mood,
+      badgeLabel: picked.badgeLabel,
+      ctaLabel: picked.ctaLabel,
+      slot,
+      bird: picked.bird,
+      animation: picked.animation,
+      fireTier: picked.fireTier,
+      comicEffect: picked.comicEffect,
+      onNextVariant: () => openVariant(randomOffset + 1),
     });
 
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -300,21 +346,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    const shown = await showLocalTimerNotification(
-      isAtRisk ? `🔥 Save your ${s.streak.streak}-day streak!` : 'Padhakoo says hi!',
-      `Hey ${name}, reminders are set for ${slotText}. One 25-min session keeps your flame glowing!`,
-      {
-        image: MASCOT_MOOD_IMAGES[mood],
-        mood,
-        tag: 'padhakoo-test',
-        ctaLabel: 'Start 25m focus',
-        url: '/timer',
-      }
-    );
+    const slotText = activeSlots.slice().sort().map(formatReminderSlotLabel).join(', ');
+    const shown = await showLocalTimerNotification(picked.title, picked.body, {
+      image: picked.pushImage,
+      mood: picked.mood,
+      tag: 'padhakoo-test',
+      ctaLabel: picked.ctaLabel,
+      url: '/timer',
+    });
 
     if (shown) {
       refreshPushSync();
-      return { ok: true, message: 'Test notification sent! Check your notification bar.' };
+      return { ok: true, message: `Sent! Reminders scheduled for ${slotText}.` };
     }
     return { ok: true, message: 'Preview opened! Check your OS notification settings if no banner appeared.' };
   }, [refreshPushSync]);
@@ -414,6 +457,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           badgeLabel: p.badgeLabel || 'PADHAKOO REMINDER',
           ctaLabel: p.ctaLabel || 'Start 25m focus',
           slot: p.slot,
+          bird: p.bird,
+          animation: p.animation,
+          fireTier: p.fireTier,
+          comicEffect: p.comicEffect,
         });
       }
     };
@@ -457,28 +504,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
       let changed = false;
       const patch: Partial<LocalAppData> = {};
 
-      // 🔥 Streak extended / lit for today (15+ min)
+      // 3D/4D Streak milestone celebration (15+ min counted day)
       if (nextStats.streak.status === 'done_today' && current.lastStreakCelebratedDate !== currentToday) {
         patch.lastStreakCelebratedDate = currentToday;
         changed = true;
         launchGentleConfetti();
         const streakCount = nextStats.streak.streak;
-        const streakTitle = `🔥 ${streakCount}-day streak lit!`;
-        const streakBody = `Amazing consistency, ${current.profile?.name || 'champion'}! Today's flame is burning bright. Keep going for bonus XP!`;
-        showToast(streakTitle);
+        const kind =
+          streakCount >= 30
+            ? 'legend'
+            : streakCount >= 7
+              ? 'super'
+              : streakCount === 1
+                ? 'day1'
+                : 'streak';
+        const celeb = pickCelebrationNotification(kind, {
+          name: current.profile?.name || 'champion',
+          streak: streakCount,
+        });
+        showToast(celeb.shortLine);
         setPadhakooAlert({
-          title: streakTitle,
-          body: streakBody,
-          mood: 'cheer',
-          badgeLabel: 'STREAK EXTENDED',
-          ctaLabel: 'Go for bonus XP',
+          title: celeb.title,
+          body: celeb.body,
+          mood: celeb.mood,
+          badgeLabel: celeb.badgeLabel,
+          ctaLabel: celeb.ctaLabel,
+          bird: celeb.bird,
+          animation: celeb.animation,
+          fireTier: celeb.fireTier,
+          comicEffect: celeb.comicEffect,
         });
         if (current.settings.reminderEnabled) {
-          void showLocalTimerNotification(streakTitle, streakBody, {
-            image: MASCOT_MOOD_IMAGES.cheer,
+          void showLocalTimerNotification(celeb.title, celeb.body, {
+            image: celeb.pushImage,
             mood: 'cheer',
             tag: 'padhakoo-streak',
-            ctaLabel: 'Keep studying',
+            ctaLabel: celeb.ctaLabel,
             url: '/timer',
           });
         }
@@ -488,13 +549,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         patch.lastMinGoalCelebratedDate = currentToday;
         changed = true;
         if (!nextStats.dailyGoalReached) {
-          showToast('25-min daily minimum complete! Padhakoo is proud of you.');
+          const celeb = pickCelebrationNotification('min25', {
+            name: current.profile?.name || 'champion',
+            streak: nextStats.streak.streak,
+          });
+          showToast(celeb.shortLine);
           if (current.settings.reminderEnabled) {
-            void showLocalTimerNotification(
-              '25-min daily goal complete!',
-              `Awesome work, ${current.profile?.name || 'champion'}! Keep going if you want bonus minutes today.`,
-              { image: MASCOT_MOOD_IMAGES.cheer, mood: 'cheer', tag: 'padhakoo-milestone' }
-            );
+            void showLocalTimerNotification(celeb.title, celeb.body, {
+              image: celeb.pushImage,
+              mood: 'cheer',
+              tag: 'padhakoo-milestone',
+            });
           }
         }
       }
@@ -503,13 +568,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         patch.lastCelebratedDate = currentToday;
         changed = true;
         launchGentleConfetti();
-        showToast("Daily goal reached! Extra minutes now count as Bonus XP.");
+        const celeb = pickCelebrationNotification('goal', {
+          name: current.profile?.name || 'champion',
+          streak: nextStats.streak.streak,
+        });
+        showToast(celeb.shortLine);
         if (current.settings.reminderEnabled) {
-          void showLocalTimerNotification(
-            "Goal reached! Bonus mode unlocked",
-            `Way to go, ${current.profile?.name || 'champion'}! Every extra minute now earns double XP.`,
-            { image: MASCOT_MOOD_IMAGES.cheer, mood: 'cheer', tag: 'padhakoo-goal' }
-          );
+          void showLocalTimerNotification(celeb.title, celeb.body, {
+            image: celeb.pushImage,
+            mood: 'cheer',
+            tag: 'padhakoo-goal',
+          });
         }
       }
 
@@ -517,13 +586,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         patch.lastBonusCelebratedDate = currentToday;
         changed = true;
         launchGentleConfetti();
-        showToast(`+${nextStats.todayBonusMinutes} min bonus unlocked! (+${nextStats.todayBonusMinutes} bonus XP)`);
+        const celeb = pickCelebrationNotification('bonus', {
+          name: current.profile?.name || 'champion',
+          streak: nextStats.streak.streak,
+          bonus: nextStats.todayBonusMinutes,
+        });
+        showToast(celeb.shortLine);
         if (current.settings.reminderEnabled) {
-          void showLocalTimerNotification(
-            `Bonus unlocked: +${nextStats.todayBonusMinutes} min!`,
-            `You soared past your target today, ${current.profile?.name || 'champion'}!`,
-            { image: MASCOT_MOOD_IMAGES.cheer, mood: 'cheer', tag: 'padhakoo-bonus' }
-          );
+          void showLocalTimerNotification(celeb.title, celeb.body, {
+            image: celeb.pushImage,
+            mood: 'cheer',
+            tag: 'padhakoo-bonus',
+          });
         }
       }
 
@@ -553,26 +627,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Once-per-day urgent Padhakoo Streak Alert when user's flame is at risk
       if (isAtRisk && current.lastStreakRiskAlertDate !== dateStr && timerRef.current.phase === 'idle') {
         const rem = Math.max(1, 15 - s.todayMinutes);
-        const riskTitle = `🔥 Save your ${s.streak.streak}-day streak!`;
-        const riskBody = `${current.profile.name}, your streak flame is flickering! Just ${rem} focused min today keeps your ${s.streak.streak}-day streak alive.`;
+        const risk = pickNotificationForSlot('11:00', current.profile.name, {
+          dateKey: dateStr,
+          isAtRisk: true,
+          streak: s.streak.streak,
+          remainingMinutes: rem,
+        });
         persistData({
           ...current,
           lastStreakRiskAlertDate: dateStr,
         });
         setPadhakooAlert({
-          title: riskTitle,
-          body: riskBody,
-          mood: 'alert',
-          badgeLabel: 'STREAK AT RISK',
-          ctaLabel: `Save my ${s.streak.streak}-day streak`,
+          title: risk.title,
+          body: risk.body,
+          mood: risk.mood,
+          badgeLabel: risk.badgeLabel,
+          ctaLabel: risk.ctaLabel,
+          bird: risk.bird,
+          animation: risk.animation,
+          fireTier: risk.fireTier,
+          comicEffect: risk.comicEffect,
         });
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-          void showLocalTimerNotification(riskTitle, riskBody, {
-            image: MASCOT_MOOD_IMAGES.alert,
+          void showLocalTimerNotification(risk.title, risk.body, {
+            image: risk.pushImage,
             mood: 'alert',
             tag: 'padhakoo-streak-risk',
             requireInteraction: true,
-            ctaLabel: 'Save streak',
+            ctaLabel: risk.ctaLabel,
             url: '/timer',
           });
         }
@@ -591,12 +673,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       markLocalSlotSent(dateStr, activeSlot);
       const copy = getPadhakooReminderCopy(activeSlot, current.profile.name, {
+        dateKey: dateStr,
         isAtRisk,
         streak: s.streak.streak,
         remainingMinutes: Math.max(1, 25 - s.todayMinutes),
       });
 
-      // Pop open the expressive Duolingo-style Padhakoo reminder view (avoid interrupting active timer)
+      // Pop open the expressive 3D cartoon Padhakoo reminder view (avoid interrupting active timer)
       if (timerRef.current.phase === 'idle') {
         setPadhakooAlert({
           title: copy.title,
@@ -605,12 +688,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
           badgeLabel: copy.badgeLabel,
           ctaLabel: copy.ctaLabel,
           slot: activeSlot,
+          bird: copy.bird,
+          animation: copy.animation,
+          fireTier: copy.fireTier,
+          comicEffect: copy.comicEffect,
         });
       }
 
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
         void showLocalTimerNotification(copy.title, copy.body, {
-          image: MASCOT_MOOD_IMAGES[copy.mood],
+          image: copy.pushImage,
           mood: copy.mood,
           tag: `padhakoo-reminder-${activeSlot}`,
           requireInteraction: copy.mood === 'alert',
