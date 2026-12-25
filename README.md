@@ -1,9 +1,9 @@
 # Padhakoo
 
-A calm, motivating study-timer web app & installable PWA featuring **Hud Hud**, a 3D hoopoe bird study coach. Built with React, Vite, TypeScript, Tailwind CSS, Recharts, Express, and MongoDB/Mongoose.
+A calm, motivating study-timer web app & installable PWA featuring **Padhakoo**, a friendly 3D bird study coach with streak flames. Built with React, Vite, TypeScript, Tailwind CSS, Recharts, Express, and MongoDB/Mongoose.
 
 ## Key Features
-- **3D Hud Hud Mascot Coach**: Friendly daily check-ins, celebrating when you complete your 25-min daily minimum, daily goal, or unlock Bonus XP.
+- **3D Padhakoo Mascot Coach**: Friendly daily check-ins, celebrating when you light your streak flame (15 min), complete your 25-min daily minimum, hit your daily goal, or unlock Bonus XP.
 - **Username & Password Accounts**: Sign in on both phone and laptop web to sync your sessions, custom goals, plan, and revisions across devices. Works fully in **Guest Mode** when no database is configured.
 - **Single-Secret Setup (`MONGODB_URI` only)**: No manual `JWT_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, or `CRON_SECRET` required. Padhakoo automatically generates and stores its JWT signing key and Web Push VAPID keys inside MongoDB (`ServerConfig` collection) on first connection.
 - **Customizable Goals & Bonus XP**:

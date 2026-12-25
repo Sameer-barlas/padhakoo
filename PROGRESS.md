@@ -13,13 +13,13 @@ Check off each item only after its verification test passes.
   - Verified: responsive at `1280px` and `360px` with zero horizontal overflow
 
 ## Part 2: Padhakoo Rebrand & Feature Upgrades
-- [x] **5. 3D Hud Hud mascot & branding:** logo, cheering artwork, PWA icons, HTML meta, manifest, service worker (`padhakoo-v2`)
+- [x] **5. 3D Padhakoo mascot & branding:** logo, cheering artwork, PWA icons, HTML meta, manifest, service worker (`padhakoo-v2`)
   - Verified: `padhakoo-logo.jpg` and `padhakoo-cheer.jpg` load (`naturalWidth > 0`) on Onboarding, sidebar, and Home coach card
 - [x] **6. Login-first account screen + Guest fallback:** username & password sign-in/signup right on open, optional display name (defaults to username), recovery code flow, Guest tab
   - Verified: Onboarding UI renders cleanly at `1280px` and falls back smoothly when `MONGODB_URI` is unset
 - [x] **7. Customizable goals (1–365 days), extra goals & Bonus XP:** presets (`7d`–`90d`), custom input, `CustomGoal` manager, amber bonus ring, `+Xm bonus` grid cells, `xp = baseXp + bonusXp`
   - Verified: seeded `14-day` plan (`60m` target, `90m` focused) displays `Bonus mode!`, `+30m bonus`, `210 XP (165 + 45 bonus)`, amber `D2 +30m` cell, and active `Daily math sprint` custom goal bar
-- [x] **8. 4× daily Hud Hud reminders (`12:00 AM`, `6:00 AM`, `9:00 AM`, `11:00 AM`):** toggleable slots in Settings, goal-set / 25m-min / goal / bonus notifications, foreground checker, **Send test notification** button
+- [x] **8. 4× daily Padhakoo reminders (`12:00 AM`, `6:00 AM`, `9:00 AM`, `11:00 AM`):** toggleable slots in Settings, goal-set / 25m-min / goal / bonus notifications, foreground checker, **Send test notification** button
   - Verified: Settings renders all 4 toggleable slots and test notification button; foreground checker and SW push handler include `slot` tag
 - [x] **9. Single-secret backend (`MONGODB_URI` only):** `ServerConfig` model auto-generates & persists `jwtSecret` and VAPID keys inside MongoDB; `CRON_SECRET` is optional; `ReminderLog` unique index `{ userId, localDate, slot }`
   - Verified: `npm run typecheck`, `npm test` (20/20), `npm run build:server`, and unconfigured API smoke checks (`/api/health` → `200`, unconfigured DB/auth/push/cron → clean `503` without crashing)

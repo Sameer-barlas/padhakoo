@@ -1,26 +1,26 @@
 # Padhakoo: Plan
 
-A calm, light, motivating study-timer web app with **Hud Hud** (3D hoopoe bird instructor mascot), built to run great on laptop and phone and install as a PWA.
+A calm, light, motivating study-timer web app with **Padhakoo** (3D hoopoe bird instructor mascot), built to run great on laptop and phone and install as a PWA.
 
 ## 1. User flow
 1. Open the app → sign in or create an account with **username & password** (same account syncs across phone and laptop web).
 2. If MongoDB is not connected (or you prefer local-only), tap **Guest** to start immediately on this device.
-3. On **Home**, see Hud Hud's daily message, streak + plant stage, today's goal ring (with amber **Bonus mode!** when you exceed your target), XP (`base + bonus`), chart, today's plan task, extra custom goals, and due revisions.
+3. On **Home**, see Padhakoo's daily message, streak + plant stage, today's goal ring (with amber **Bonus mode!** when you exceed your target), XP (`base + bonus`), chart, today's plan task, extra custom goals, and due revisions.
 4. Run a study session in **Timer** (1 Pomodoro of **25 minutes** completes today's simple daily minimum goal) → streak, XP, bonus minutes, and hours update automatically.
 5. Customize any goal length (**1–365 days**) and add **Extra custom goals** in **Plan**.
-6. Manage **Hud Hud daily reminders (12:00 AM, 6:00 AM, 9:00 AM, 11:00 AM)**, send a test notification, export/import backups, or manage your account in **Settings**.
+6. Manage **Padhakoo daily reminders (12:00 AM, 6:00 AM, 9:00 AM, 11:00 AM)**, send a test notification, export/import backups, or manage your account in **Settings**.
 
 ## 2. Screens (5)
 Bottom tab bar on phone (`<768px`), left sidebar on desktop.
 
 | Screen | What's included |
 |---|---|
-| Onboarding | 3D Hud Hud logo, **Sign in / Create account** (username + password, optional display name, recovery code), plus **Guest** fallback |
-| Home | Greeting, streak + plant stage, today's goal ring (amber bonus mode), `base + bonus` XP, Hud Hud daily coach card (`12 AM · 6 AM · 9 AM · 11 AM`), Start studying button, today/week/month/all-time totals, chart (Day/Week/Month), today's plan, extra custom goals preview, due revisions, 4×2 Milestones grid (8 badges including **Bonus Flyer**) |
+| Onboarding | 3D Padhakoo logo, **Sign in / Create account** (username + password, optional display name, recovery code), plus **Guest** fallback |
+| Home | Greeting, streak + plant stage, today's goal ring (amber bonus mode), `base + bonus` XP, Padhakoo daily coach card (`12 AM · 6 AM · 9 AM · 11 AM`), Start studying button, today/week/month/all-time totals, chart (Day/Week/Month), today's plan, extra custom goals preview, due revisions, 4×2 Milestones grid (8 badges including **Bonus Flyer**) |
 | Timer | Technique chips, large countdown ring, Start/Pause/Resume/Stop, Skip break, optional topic, today's total, 25-min daily minimum note |
 | Plan (Goals & Plan) | Level picker, **custom plan length (1–365 days, presets `7d`–`90d`)**, daily targets with accurate phase ranges, written goal, **Extra custom goals** (title, min/day, days, live bonus bar, delete), custom-length grid showing **done** and amber **bonus (`+Xm`)** cells, spaced repetition |
 | Guide | 3-question method picker + cards for every study method with "Use this timer" + spaced repetition |
-| Settings | Display name, custom timer durations, sound toggle, **4 toggleable Hud Hud reminder slots (`12:00 AM`, `6:00 AM`, `9:00 AM`, `11:00 AM`) + Send test notification**, account & sync, install app, JSON backup export/import (also accepts legacy `StudySprout` backups), reset data |
+| Settings | Display name, custom timer durations, sound toggle, **4 toggleable Padhakoo reminder slots (`12:00 AM`, `6:00 AM`, `9:00 AM`, `11:00 AM`) + Send test notification**, account & sync, install app, JSON backup export/import (also accepts legacy `StudySprout` backups), reset data |
 
 ## 3. Study methods
 | Method | Timer | Best for |
@@ -48,14 +48,14 @@ Bottom tab bar on phone (`<768px`), left sidebar on desktop.
 - **Daily Bonus:** Every minute studied past your daily target counts as bonus (e.g., `60 min` target, `90 min` studied = **`+30 min bonus`**).
 - **XP:** `baseXp = totalMinutes`, `bonusXp = totalBonusMinutes`, `xp = baseXp + bonusXp`.
 
-## 5. Streak, Hud Hud mascot & notifications
+## 5. Streak, Padhakoo mascot & notifications
 - **Daily minimum goal:** 25 minutes (1 Pomodoro session).
 - **Streak day counts:** 15+ minutes focused.
   - 1 missed day: streak protected with warning.
   - 2 consecutive missed days: streak resets to 0.
 - **Plant growth:** 🌰 → 🌱 → 🌿 → 🌳
 - **Badges (8 total, 4×2 grid):** First Step, 3-Day Spark, 7-Day Rhythm, 30-Day Habit, **Bonus Flyer (60 bonus min)**, 10 Hours, 50 Hours, 100 Hours.
-- **3D Hud Hud mascot assets:**
+- **3D Padhakoo mascot assets:**
   - `client/public/assets/padhakoo-logo.jpg` (standard coach avatar)
   - `client/public/assets/padhakoo-cheer.jpg` (celebration avatar for 25m min / goal / bonus unlocked)
   - PWA icons generated from mascot: `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`, `apple-touch-icon.png`
