@@ -81,6 +81,8 @@ export interface LocalAppData {
   lastCelebratedDate: string | null;
   lastBonusCelebratedDate: string | null;
   lastMinGoalCelebratedDate: string | null;
+  lastStreakCelebratedDate: string | null;
+  lastStreakRiskAlertDate: string | null;
   hasSyncedOnce: boolean;
   lastSyncedAt: number | null;
   accountUsername: string | null;

@@ -21,58 +21,98 @@ export const REMINDER_SLOT_LABELS: Record<string, string> = {
   '11:00': '11:00 AM',
 };
 
+export type MascotMood = 'logo' | 'cheer' | 'alert' | 'focus';
+
+export const MASCOT_MOOD_IMAGES: Record<MascotMood, string> = {
+  logo: '/assets/padhakoo-logo.jpg',
+  cheer: '/assets/padhakoo-cheer.jpg',
+  alert: '/assets/padhakoo-alert.jpg',
+  focus: '/assets/padhakoo-focus.jpg',
+};
+
 export interface MascotReminderCopy {
   title: string;
   body: string;
   shortLine: string;
+  mood: MascotMood;
+  badgeLabel: string;
+  ctaLabel: string;
 }
 
-export function getHudHudReminderCopy(
+export function formatReminderSlotLabel(slot: string): string {
+  if (REMINDER_SLOT_LABELS[slot]) return REMINDER_SLOT_LABELS[slot];
+  if (!/^\d{2}:\d{2}$/.test(slot)) return slot;
+  const [h, m] = slot.split(':').map(Number);
+  const period = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+export function getPadhakooReminderCopy(
   slot: string,
   userName: string,
   options: { isAtRisk?: boolean; streak?: number; remainingMinutes?: number } = {}
 ): MascotReminderCopy {
   const name = userName || 'champion';
   const rem = Math.max(1, options.remainingMinutes ?? MIN_SIMPLE_DAILY_GOAL_MINUTES);
+  const streak = options.streak ?? 0;
 
-  if (options.isAtRisk && (options.streak ?? 0) > 0) {
+  if (options.isAtRisk && streak > 0) {
     return {
-      title: `Hud Hud alert: Save your ${options.streak}-day streak!`,
-      body: `Hey ${name}, just one 25-minute session keeps your streak flying high. Let's open Padhakoo now!`,
-      shortLine: `Protect your ${options.streak}-day streak with one 25-min flight!`,
+      title: `🔥 Wait... is your ${streak}-day streak in danger?!`,
+      body: `${name}, Padhakoo is staring at the clock! Just ${rem} min saves your ${streak}-day flame. Don't let your streak burn out!`,
+      shortLine: `🔥 Protect your ${streak}-day streak with just ${rem} min!`,
+      mood: 'alert',
+      badgeLabel: 'STREAK ALERT',
+      ctaLabel: `Save my ${streak}-day streak`,
     };
   }
 
   switch (slot) {
     case '00:00':
       return {
-        title: 'Midnight Owl Check-in — Padhakoo',
-        body: `A new day just started, ${name}! Plan tomorrow's 25-min win or knock out a calm night session.`,
-        shortLine: 'Fresh midnight start! One 25-min session sets tomorrow up for victory.',
+        title: `Midnight Check-in with Padhakoo!`,
+        body: `Psst, ${name}! A brand new day just started. Do a cozy ${rem}-min session now and light up your flame early!`,
+        shortLine: `Fresh midnight start! ${rem} min sets today up for a win.`,
+        mood: 'focus',
+        badgeLabel: 'MIDNIGHT OWL',
+        ctaLabel: 'Start cozy session',
       };
     case '06:00':
       return {
-        title: 'Good Morning from Hud Hud!',
-        body: `Rise and shine, ${name}! Early focus sticks best — lock in your 25-minute minimum before the day gets busy.`,
-        shortLine: 'Fresh morning wings! Complete 25 min early and cruise the rest of the day.',
+        title: `Good morning! Padhakoo is ready.`,
+        body: `Rise and shine, ${name}! Early birds crush their ${rem}-min goal before distractions wake up.${streak > 0 ? ` Keep that ${streak}-day flame glowing!` : ''}`,
+        shortLine: `Morning boost! Knock out ${rem} min early and cruise all day.`,
+        mood: 'cheer',
+        badgeLabel: 'MORNING WINGS',
+        ctaLabel: 'Start morning focus',
       };
     case '09:00':
       return {
-        title: '9 AM Focus Boost — Padhakoo',
-        body: `Still ${rem} min left to hit today's simple goal, ${name}. One calm Pomodoro puts you ahead!`,
-        shortLine: `Mid-morning nudge: ${rem} min to unlock today's goal and aim for bonus XP.`,
+        title: `Padhakoo checked the clock... it's focus o'clock!`,
+        body: `Knock knock, ${name}! You're only ${rem} min away from keeping your streak glowing. One tiny Pomodoro and I'll stop giving you side-eye!`,
+        shortLine: `9 AM nudge: ${rem} min unlocks today's streak & Bonus XP!`,
+        mood: 'alert',
+        badgeLabel: '9 AM CHECK-IN',
+        ctaLabel: 'Start 25m Pomodoro',
       };
     case '11:00':
       return {
-        title: '11 AM Streak Flight — Padhakoo',
-        body: `Quick reminder, ${name}! Wrap up ${rem} min before noon and earn bonus minutes if you go past your target.`,
-        shortLine: `Pre-noon check-in: ${rem} min left today. Beat your target for bonus XP!`,
+        title: `🔥 Last pre-noon flight, ${name}!`,
+        body: `Don't make Padhakoo flap dramatically! Wrap up ${rem} min before noon — go past your target and earn Bonus XP!`,
+        shortLine: `Pre-noon reminder: ${rem} min left to keep your streak burning!`,
+        mood: 'alert',
+        badgeLabel: '11 AM FLIGHT',
+        ctaLabel: 'Lock in my streak',
       };
     default:
       return {
-        title: 'Padhakoo — Time to Study!',
-        body: `Hey ${name}, ready for one focused 25-minute session? Small steps build big streaks!`,
-        shortLine: 'Ready for a calm 25-min session? Every minute counts.',
+        title: `Ready to study, ${name}?`,
+        body: `Your books miss you and Padhakoo misses your streak! Just ${rem} calm minutes keeps your flame alive.`,
+        shortLine: `Ready for a calm ${rem}-min session? Every minute counts.`,
+        mood: 'focus',
+        badgeLabel: 'PADHAKOO REMINDER',
+        ctaLabel: 'Start studying',
       };
   }
 }
