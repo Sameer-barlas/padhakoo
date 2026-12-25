@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { BellRing, CheckCircle2, Download, ExternalLink, LayoutGrid, Loader2, LogOut, RefreshCw, Send, Sparkles, Trash2, Upload } from 'lucide-react';
+import { BellRing, CheckCircle2, Download, ExternalLink, LayoutGrid, Loader2, LogOut, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { DEFAULT_REMINDER_SLOTS, formatReminderSlotLabel } from '@shared/constants';
 import { resolveFireTier } from '@shared/notifications';
 import { FireIcon3D } from '@/components/FireIcon3D';
-import { NotificationGalleryModal } from '@/components/NotificationGalleryModal';
 import { PadhakooAnimatedBird } from '@/components/PadhakooAnimatedBird';
 import { launchPopoutWidget } from '@/components/PadhakooFloatingWidget';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
@@ -35,7 +34,6 @@ export function SettingsPage() {
     updateCustomDurations,
     updateSettings,
     sendTestNotification,
-    sendServerTestPush,
     pushSyncKey,
     refreshPushSync,
     availableUpdate,
@@ -52,13 +50,11 @@ export function SettingsPage() {
 
   const [nameInput, setNameInput] = useState(data.profile?.name || '');
   const [authOpen, setAuthOpen] = useState(false);
-  const [galleryOpen, setGalleryOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
   const [reminderError, setReminderError] = useState<string | null>(null);
   const [reminderBusy, setReminderBusy] = useState(false);
-  const [serverPushBusy, setServerPushBusy] = useState(false);
   const [pushStatus, setPushStatus] = useState<PushStatusResponse | null>(null);
   const [logoutWarning, setLogoutWarning] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -158,26 +154,20 @@ export function SettingsPage() {
       // Always turn on local foreground notifications once permission is granted
       updateSettings({ reminderEnabled: true });
 
-      // Also subscribe to background Web Push when signed in and MongoDB push keys are ready
-      let pushSubscribed = false;
+      // Also subscribe to background alerts when signed in
       if (data.accountUsername && !pushNotSetUp) {
         const subRes = await syncPushSubscriptionWithServer();
-        pushSubscribed = subRes.ok;
         if (subRes.ok) {
           refreshPushSync();
         } else if (subRes.reason) {
-          setReminderError(`In-app alerts are ON, but background push needs attention (${subRes.reason}).`);
+          setReminderError('Notifications are on in this app. Background alerts will connect shortly.');
         }
       }
 
       const activeLabels = selectedSlots.slice().sort().map(formatReminderSlotLabel).join(', ');
-      if (pushSubscribed) {
-        showToast(`Padhakoo push & alerts active for ${activeLabels}!`);
-      } else {
-        showToast(`Padhakoo alerts active for ${activeLabels}!`);
-      }
+      showToast(`Padhakoo reminders active for ${activeLabels}!`);
     } catch {
-      setReminderError('Browser notifications enabled, though background push could not connect yet.');
+      setReminderError('Notifications enabled. Background alerts will connect shortly.');
     } finally {
       setReminderBusy(false);
     }
@@ -197,28 +187,13 @@ export function SettingsPage() {
       updateSettings({ reminderEnabled: true });
       const res = await syncPushSubscriptionWithServer();
       if (!res.ok) {
-        setReminderError(res.reason || 'Could not subscribe this device for closed-app push.');
+        setReminderError('Notifications are enabled in this app. Sign in to also receive alerts when closed.');
         return;
       }
       refreshPushSync();
-      showToast('This device is now connected for closed-app Padhakoo push alerts!');
+      showToast('Notifications are all set on this device!');
     } finally {
       setReminderBusy(false);
-    }
-  };
-
-  const handleServerTestPush = async () => {
-    setReminderError(null);
-    setServerPushBusy(true);
-    try {
-      const res = await sendServerTestPush();
-      if (!res.ok) {
-        setReminderError(res.message);
-      } else {
-        showToast(res.message);
-      }
-    } finally {
-      setServerPushBusy(false);
     }
   };
 
@@ -467,10 +442,10 @@ export function SettingsPage() {
           </button>
         </div>
 
-        {/* Real Notification Status Diagnostics */}
+        {/* Clean consumer notification status */}
         <div className="rounded-2xl bg-[#FAFBF7] border border-[#E6ECE7] p-3.5 space-y-2 text-xs">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="font-bold text-[#1F2A24]">Browser permission</span>
+            <span className="font-bold text-[#1F2A24]">Notifications</span>
             <span
               className={`font-extrabold px-2.5 py-0.5 rounded-full ${
                 notifPermission === 'granted'
@@ -481,17 +456,17 @@ export function SettingsPage() {
               }`}
             >
               {notifPermission === 'granted'
-                ? 'Allowed'
+                ? 'On'
                 : notifPermission === 'denied'
                   ? 'Blocked in browser'
                   : notifPermission === 'unsupported'
                     ? 'Not supported'
-                    : 'Needs permission'}
+                    : 'Off'}
             </span>
           </div>
 
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="font-bold text-[#1F2A24]">Closed-app push</span>
+            <span className="font-bold text-[#1F2A24]">Background alerts</span>
             <span
               className={`font-extrabold px-2.5 py-0.5 rounded-full ${
                 pushStatus && pushStatus.subscriptionCount > 0
@@ -500,20 +475,20 @@ export function SettingsPage() {
               }`}
             >
               {pushNotSetUp
-                ? 'Server DB not connected'
+                ? 'In-app only'
                 : !data.accountUsername
-                  ? 'Sign in required'
+                  ? 'Sign in to enable'
                   : pushStatus
                     ? pushStatus.subscriptionCount > 0
-                      ? `Connected (${pushStatus.subscriptionCount} device${pushStatus.subscriptionCount === 1 ? '' : 's'})`
-                      : 'Not connected yet'
+                      ? 'Ready'
+                      : 'Not enabled'
                     : 'Checking...'}
             </span>
           </div>
 
           {pushStatus?.lastSentAt ? (
             <p className="text-[11px] text-[#5F6B63]">
-              Last reminder sent: {new Date(pushStatus.lastSentAt).toLocaleString()} ({formatReminderSlotLabel(pushStatus.lastSentSlot || '')})
+              Last reminder: {new Date(pushStatus.lastSentAt).toLocaleString()}
             </p>
           ) : null}
         </div>
@@ -551,7 +526,7 @@ export function SettingsPage() {
               className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#227A52] text-white text-sm font-bold hover:bg-[#1B6443] disabled:opacity-50 transition-colors cursor-pointer"
             >
               {reminderBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-              <span>{notifPermission !== 'granted' ? 'Allow notifications' : 'Connect push'}</span>
+              <span>{notifPermission !== 'granted' ? 'Turn on notifications' : 'Enable background alerts'}</span>
             </button>
           ) : null}
 
@@ -561,38 +536,17 @@ export function SettingsPage() {
             className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#E6F4EC] text-[#227A52] text-sm font-bold hover:bg-[#d7ecdf] transition-colors cursor-pointer"
           >
             <BellRing className="w-4 h-4" />
-            <span>Test Padhakoo alert</span>
+            <span>Send test notification</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setGalleryOpen(true)}
-            className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F3E8FF] text-[#6D28D9] text-sm font-bold hover:bg-[#E9D5FF] transition-colors cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Preview all 32 animations</span>
-          </button>
-
-          {data.accountUsername && !pushNotSetUp && pushStatus && pushStatus.subscriptionCount > 0 ? (
-            <button
-              type="button"
-              disabled={serverPushBusy}
-              onClick={() => void handleServerTestPush()}
-              className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#FEF5E4] text-[#8F5500] text-sm font-bold hover:bg-[#fdeccb] disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              {serverPushBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              <span>Test server push</span>
-            </button>
-          ) : null}
         </div>
 
         {pushNotSetUp ? (
-          <p className="text-xs font-semibold text-[#6E490A] bg-[#FEF5E4] rounded-xl px-3.5 py-2.5 leading-relaxed">
-            Background push when the app is closed activates automatically once <strong>MONGODB_URI</strong> is connected (no manual VAPID keys required). In-app reminders still fire while Padhakoo is open!
+          <p className="text-xs text-[#5F6B63] leading-relaxed">
+            Background alerts are temporarily unavailable. In-app reminders are still active whenever Padhakoo is open.
           </p>
         ) : !data.accountUsername ? (
           <p className="text-xs text-[#5F6B63]">
-            Sign in with a username &amp; password to receive push notifications even when closed. On iPhone, add Padhakoo to your Home Screen first.
+            Sign in to receive reminders even when Padhakoo is closed. On iPhone, add Padhakoo to your Home Screen first.
           </p>
         ) : null}
 
@@ -612,7 +566,7 @@ export function SettingsPage() {
 
         {authNotSetUp ? (
           <p className="text-xs font-semibold text-[#6E490A] bg-[#FEF5E4] rounded-xl px-3.5 py-2.5 leading-relaxed">
-            Cloud sync needs only <strong>MONGODB_URI</strong> on the server — JWT and push keys are generated automatically in MongoDB. Until then, Padhakoo saves everything locally on this device.
+            Cloud sync is temporarily unavailable. Your study progress stays safely saved on this device.
           </p>
         ) : null}
 
@@ -694,7 +648,7 @@ export function SettingsPage() {
         )}
       </section>
 
-      {/* Home & Floating Padhakoo Bird Widget (NO Background!) */}
+      {/* Padhakoo Widget */}
       <section className="card-surface p-5 md:p-6 space-y-4 overflow-visible">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -703,7 +657,7 @@ export function SettingsPage() {
               <span>Padhakoo widget</span>
             </h2>
             <p className="text-sm text-[#5F6B63]">
-              Keep the transparent Padhakoo bird &amp; your glowing 3D streak flame floating right in view!
+              Keep Padhakoo and your daily streak flame floating in view while you study.
             </p>
           </div>
           <button
@@ -746,7 +700,7 @@ export function SettingsPage() {
               {stats.streak.streak}-day streak · {stats.todayMinutes}/{stats.dailyGoalMinutes} min today
             </p>
             <p className="text-xs text-[#4C5951] leading-relaxed">
-              No background box — just Padhakoo floating with your live 3D/4D flame! On laptop, pop it out as a mini window over PDFs &amp; lectures.
+              On laptop, pop out a mini floating window so Padhakoo stays right beside your notes and lectures.
             </p>
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
               <button
@@ -757,23 +711,15 @@ export function SettingsPage() {
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Pop out floating window</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setGalleryOpen(true)}
-                className="inline-flex items-center gap-2 min-h-[40px] px-4 rounded-xl bg-white border border-[#DCE6DF] text-[#1F2A24] text-xs font-extrabold hover:bg-[#F3F6F3] transition-colors cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#227A52]" />
-                <span>See all bird moods</span>
-              </button>
             </div>
           </div>
         </div>
 
         <div className="rounded-2xl bg-[#FAFBF7] border border-[#E6ECE7] p-3.5 text-xs text-[#4C5951] space-y-1.5 leading-relaxed">
-          <p className="font-extrabold text-[#1F2A24]">Add to your phone or PC widget board:</p>
-          <p>• <strong>Windows Edge / PWA:</strong> Open installed Padhakoo → click the Widgets icon on taskbar (<code className="text-[11px]">Win + W</code>) → pin <strong>Padhakoo Streak &amp; Coach</strong>.</p>
-          <p>• <strong>Android:</strong> Install Padhakoo via Chrome → long-press the app icon → drag the quick-launch shortcut to your home screen.</p>
-          <p>• <strong>iPhone (Safari):</strong> Tap <strong>Share → Add to Home Screen</strong> so notifications &amp; the Padhakoo icon stay one tap away.</p>
+          <p className="font-extrabold text-[#1F2A24]">Pin Padhakoo to your home screen:</p>
+          <p>• <strong>Windows:</strong> Open your Widgets board (<code className="text-[11px]">Win + W</code>) and pin <strong>Padhakoo Streak &amp; Coach</strong>.</p>
+          <p>• <strong>Android:</strong> Install Padhakoo, then long-press the icon to add a quick shortcut to your home screen.</p>
+          <p>• <strong>iPhone (Safari):</strong> Tap <strong>Share → Add to Home Screen</strong> for instant access and notifications.</p>
         </div>
       </section>
 
@@ -787,10 +733,9 @@ export function SettingsPage() {
           <div className="text-xs text-[#5F6B63] space-y-0.5">
             <p className="font-bold text-[#1F2A24] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-[#227A52]" />
-              <span>Version {buildInfo.version}</span>
-              <span className="font-normal text-[#5F6B63] tabular-nums">({buildInfo.buildId})</span>
+              <span>Padhakoo v{buildInfo.version}</span>
             </p>
-            <p>Updates download automatically in the background — no reinstall needed.</p>
+            <p>Updates install automatically — no need to reinstall.</p>
           </div>
           {availableUpdate ? (
             <button
@@ -898,7 +843,6 @@ export function SettingsPage() {
       </section>
 
       <AuthModal open={authOpen} initialMode="login" onClose={() => setAuthOpen(false)} />
-      <NotificationGalleryModal open={galleryOpen} onClose={() => setGalleryOpen(false)} />
     </div>
   );
 }

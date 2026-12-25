@@ -174,7 +174,7 @@ export function HomePage() {
                         : 'text-[#5F6B63] bg-white/75'
                     }`}
                   >
-                    {fireTier === 'super' ? '4D Super Flame' : `Best ${stats.streak.longestStreak}d`}
+                    {fireTier === 'super' ? 'Super Flame' : `Best ${stats.streak.longestStreak}d`}
                   </span>
                 </div>
                 <p

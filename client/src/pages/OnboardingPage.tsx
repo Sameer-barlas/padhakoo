@@ -175,7 +175,7 @@ export function OnboardingPage() {
               <form onSubmit={(e) => void handleAccountSubmit(e)} className="mt-5 space-y-3.5">
                 {authNotSetUp ? (
                   <div className="rounded-xl bg-[#FEF5E4] p-3.5 text-xs font-semibold text-[#6E490A] leading-relaxed">
-                    Cloud accounts need <strong>MONGODB_URI</strong> connected on the server (no other secret keys needed). Tap{' '}
+                    Cloud accounts are temporarily unavailable. Tap{' '}
                     <button
                       type="button"
                       onClick={() => {
