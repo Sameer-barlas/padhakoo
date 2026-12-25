@@ -76,6 +76,11 @@ export function buildPushNotificationPayload(params: {
   ctaLabel: string;
   slot: string;
   url?: string;
+  bird?: string;
+  animation?: string;
+  fireTier?: string;
+  comicEffect?: string;
+  image?: string;
 }): string {
   return JSON.stringify({
     title: params.title,
@@ -83,7 +88,11 @@ export function buildPushNotificationPayload(params: {
     mood: params.mood,
     badgeLabel: params.badgeLabel,
     ctaLabel: params.ctaLabel,
-    image: MASCOT_MOOD_IMAGES[params.mood] || MASCOT_MOOD_IMAGES.alert,
+    bird: params.bird,
+    animation: params.animation,
+    fireTier: params.fireTier,
+    comicEffect: params.comicEffect,
+    image: params.image || MASCOT_MOOD_IMAGES[params.mood] || MASCOT_MOOD_IMAGES.alert,
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     url: params.url || '/timer',
@@ -187,6 +196,7 @@ export async function runRemindersJob(now = new Date()): Promise<ReminderRunResu
       const streakInfo = calculateStreakFromTotals(totals, localDate);
       const isAtRisk = streakInfo.status === 'at_risk' && streakInfo.streak > 0;
       const copy = getPadhakooReminderCopy(dueSlot, user.name, {
+        dateKey: localDate,
         isAtRisk,
         streak: streakInfo.streak,
         remainingMinutes: Math.max(1, MIN_SIMPLE_DAILY_GOAL_MINUTES - todayMins),
@@ -198,6 +208,11 @@ export async function runRemindersJob(now = new Date()): Promise<ReminderRunResu
         mood: copy.mood,
         badgeLabel: copy.badgeLabel,
         ctaLabel: copy.ctaLabel,
+        bird: copy.bird,
+        animation: copy.animation,
+        fireTier: copy.fireTier,
+        comicEffect: copy.comicEffect,
+        image: copy.pushImage,
         slot: dueSlot,
         url: '/timer',
       });
