@@ -53,8 +53,13 @@ export function getCurrentMascotMessage(
       body: `Whoa, ${userName}! You crushed your ${options.dailyGoalMinutes}-min target and earned +${options.todayBonusMinutes} bonus XP. Padhakoo is doing a victory dance!`,
       shortLine: `Bonus unlocked! +${options.todayBonusMinutes} min beyond today's target (+${options.todayBonusMinutes} bonus XP).`,
       mood: 'cheer',
-      badgeLabel: 'BONUS FLIGHT',
+      badgeLabel: 'BONUS RAIN',
       ctaLabel: 'Keep the streak flying',
+      bird: 'party',
+      animation: 'party',
+      fireTier: 'super',
+      comicEffect: 'confetti',
+      pushImage: '/assets/padhakoo-cheer.jpg',
     };
   }
 
@@ -66,6 +71,11 @@ export function getCurrentMascotMessage(
       mood: 'cheer',
       badgeLabel: 'GOAL CRUSHED',
       ctaLabel: 'Go for bonus XP',
+      bird: 'party',
+      animation: 'bounce',
+      fireTier: 'super',
+      comicEffect: 'confetti',
+      pushImage: '/assets/padhakoo-cheer.jpg',
     };
   }
 
@@ -73,16 +83,22 @@ export function getCurrentMascotMessage(
     const rem = Math.max(1, options.dailyGoalMinutes - options.todayMinutes);
     return {
       title: '25-min minimum locked in!',
-      body: `Your streak flame is lit today, ${userName}! Only ${rem} more min to smash your full daily target and unlock bonus XP.`,
+      body: `Your streak flame is lit today, ${userName}! Only ${rem} more min to smash your full daily target and unlock the 4D Super Flame.`,
       shortLine: `Daily 25-min win complete! Just ${rem} min more for today's full target.`,
       mood: 'focus',
       badgeLabel: 'STREAK SAFE',
       ctaLabel: `Finish ${rem}m target`,
+      bird: 'wave',
+      animation: 'flap',
+      fireTier: 'lit',
+      comicEffect: 'sparks',
+      pushImage: '/assets/padhakoo-cheer.jpg',
     };
   }
 
   const slot = h < 6 ? '00:00' : h < 9 ? '06:00' : h < 11 ? '09:00' : '11:00';
   return getPadhakooReminderCopy(slot, userName, {
+    dateKey: getLocalDateKey(now),
     isAtRisk: options.isAtRisk,
     streak: options.streak,
     remainingMinutes: Math.max(1, 25 - options.todayMinutes),
