@@ -49,7 +49,7 @@ export async function apiRequest<T>(
       return {
         ok: false,
         status: 0,
-        error: 'The server took too long to wake up. Please try again in a moment.',
+        error: 'Connection timed out. Please try again in a moment.',
       };
     }
     return {

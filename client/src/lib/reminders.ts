@@ -83,7 +83,7 @@ export function getCurrentMascotMessage(
     const rem = Math.max(1, options.dailyGoalMinutes - options.todayMinutes);
     return {
       title: '25-min minimum locked in!',
-      body: `Your streak flame is lit today, ${userName}! Only ${rem} more min to smash your full daily target and unlock the 4D Super Flame.`,
+      body: `Your streak flame is lit today, ${userName}! Only ${rem} more min to smash your full daily target and unlock your Super Flame.`,
       shortLine: `Daily 25-min win complete! Just ${rem} min more for today's full target.`,
       mood: 'focus',
       badgeLabel: 'STREAK SAFE',
