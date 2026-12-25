@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Padhakoo",
   "short_name": "Padhakoo",
-  "description": "Your calm study timer with Padhakoo bird reminders, streak flame tracking, custom goals, bonus XP, and cross-device sync.",
+  "description": "Your calm study timer with Padhakoo bird reminders, 3D streak flames, custom goals, bonus XP, and cross-device sync.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -27,6 +27,33 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "widgets": [
+    {
+      "name": "Padhakoo Streak & Coach",
+      "short_name": "Padhakoo",
+      "description": "Live study streak flame and your floating Padhakoo bird coach.",
+      "tag": "padhakoo-streak-widget",
+      "template": "/widget-template.json",
+      "data": "/widget-data.json",
+      "type": "application/json",
+      "screenshots": [
+        {
+          "src": "/assets/padhakoo-cheer.jpg",
+          "sizes": "512x512",
+          "label": "Padhakoo Streak Widget preview"
+        }
+      ],
+      "icons": [
+        {
+          "src": "/pwa-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ],
+      "auth": false,
+      "update": 3600
     }
   ]
 }
